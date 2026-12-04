@@ -129,6 +129,12 @@ const LFG: ModuleNav = ModuleNav {
     module_id: None,
 };
 
+const PARTY: ModuleNav = ModuleNav {
+    label: "Party games",
+    dest: Dest::Page("party"),
+    module_id: Some("party"),
+};
+
 const DEADLOCK: ModuleNav = ModuleNav {
     label: "Deadlock",
     dest: Dest::Section {
@@ -183,7 +189,7 @@ pub const GROUPS: &[NavGroup] = &[
     NavGroup { label: "Support & safety", entries: &[SUPPORT, HONEYPOT] },
     NavGroup {
         label: "Voice & games",
-        entries: &[MUSIC, TEMP_VOICE, LFG, DEADLOCK],
+        entries: &[MUSIC, TEMP_VOICE, LFG, PARTY, DEADLOCK],
     },
     NavGroup { label: "Integrations", entries: &[AI_CHAT, PATREON, YOUTUBE] },
 ];
@@ -199,6 +205,7 @@ pub const MODULES: &[ModuleNav] = &[
     MUSIC,
     TEMP_VOICE,
     LFG,
+    PARTY,
     DEADLOCK,
     AI_CHAT,
     PATREON,

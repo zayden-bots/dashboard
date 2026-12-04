@@ -149,6 +149,7 @@ destiny2 = { git = "https://github.com/zayden-bots/modules" }
 greetings = { git = "https://github.com/zayden-bots/modules" }
 honeypot = { git = "https://github.com/zayden-bots/modules" }
 hosting = { git = "https://github.com/zayden-bots/modules" }
+party = { git = "https://github.com/zayden-bots/modules" }
 patreon = { git = "https://github.com/zayden-bots/modules" }
 reaction-roles = { git = "https://github.com/zayden-bots/modules" }
 suggestions = { git = "https://github.com/zayden-bots/modules" }

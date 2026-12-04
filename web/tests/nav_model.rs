@@ -97,6 +97,7 @@ fn the_module_list_keeps_its_labels_links_and_order() {
         ("Music", "/guild/7/music", Some("music")),
         ("Temp voice", "/guild/7/temp-voice", None),
         ("LFG", "/guild/7/lfg", None),
+        ("Party games", "/guild/7/party", Some("party")),
         ("Deadlock", "/guild/7/deadlock", Some("deadlock")),
         ("AI Chat", "/guild/7/ai", Some("ai")),
         ("Patreon", "/guild/7/patreon", Some("patreon")),
@@ -128,7 +129,13 @@ fn the_groups_hold_every_entry_after_server_settings_in_order() {
     assert_eq!(groups, [
         ("Community", vec!["Greetings", "Levels", "Reaction roles", "Family"]),
         ("Support & safety", vec!["Support", "Honeypot"]),
-        ("Voice & games", vec!["Music", "Temp voice", "LFG", "Deadlock"]),
+        ("Voice & games", vec![
+            "Music",
+            "Temp voice",
+            "LFG",
+            "Party games",
+            "Deadlock",
+        ]),
         ("Integrations", vec!["AI Chat", "Patreon", "YouTube"]),
     ]);
 
@@ -160,6 +167,7 @@ fn every_entry_keeps_its_lead() {
             "On-demand voice channels created from a join-to-create channel.",
         ),
         ("LFG", "Where looking-for-group posts go and who they ping."),
+        ("Party games", ""),
         ("Deadlock", "Patch-note announcements for Deadlock."),
         ("AI Chat", "Whether Zayden answers when mentioned, and where."),
         (
@@ -199,6 +207,7 @@ fn configure_links_follow_the_module_id() {
         "greetings",
         "honeypot",
         "music",
+        "party",
         "patreon",
         "ticket",
         "youtube",
@@ -214,6 +223,7 @@ fn configure_links_follow_the_module_id() {
         Some("Greetings"),
         Some("Honeypot"),
         Some("Music"),
+        Some("Party games"),
         Some("Patreon"),
         Some("Support"),
         Some("YouTube")

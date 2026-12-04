@@ -25,6 +25,7 @@ jiff = { workspace = true, features = ["std"] }
 jiff-sqlx = { workspace = true, features = ["postgres"] }
 moka = { workspace = true, features = ["future"] }
 oauth2 = { workspace = true }
+party = { workspace = true }
 patreon = { workspace = true }
 rand = { workspace = true, features = ["thread_rng"] }
 reaction-roles = { workspace = true }

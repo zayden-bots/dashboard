@@ -1,17 +1,33 @@
+use party::Rating;
 use topcoat::Result;
 use topcoat::context::Cx;
-use topcoat::router::error::see_other;
+use topcoat::metadata::Metadata;
+use topcoat::router::error::{not_found, see_other};
 use topcoat::router::request::uri;
 use topcoat::router::response::{IntoResponse, Response};
-use topcoat::router::{StatusCode, route};
+use topcoat::router::{StatusCode, page, route};
+use topcoat::view::{View, ViewExt, attributes, view};
 use url::{Url, form_urlencoded};
 use zayden_app::applications::Slot;
 
+use super::ADULT_INVITE_TITLE;
+use super::layout::public_layout;
 use crate::auth::web_state;
+use crate::components::alert::{
+    AlertVariant,
+    alert,
+    alert_description,
+    alert_title,
+};
+use crate::components::button::{ButtonSize, ButtonVariant, button_variants};
+use crate::components::checkbox::checkbox;
+use crate::engagement::party::slot_rating;
 use crate::guild::seat;
 
 const GUILD_PARAM: &str = "guild";
 const BOT_PARAM: &str = "bot";
+const CONFIRM_PARAM: &str = "confirm";
+const ADULT_CONFIRMED: &str = "adult";
 
 const AUTHORIZE_HOSTS: &[&str] = &[
     "discord.com",
@@ -51,6 +67,19 @@ fn requested_bot(cx: &Cx) -> Option<String> {
         .find(|(key, _)| key == BOT_PARAM)?;
 
     Some(raw.into_owned())
+}
+
+fn adult_confirmed(cx: &Cx) -> bool {
+    uri(cx).query().is_some_and(|query| {
+        form_urlencoded::parse(query.as_bytes())
+            .find(|(key, _)| key == CONFIRM_PARAM)
+            .is_some_and(|(_, value)| value == ADULT_CONFIRMED)
+    })
+}
+
+fn adult_href(slot: Slot, guild: Option<u64>) -> String {
+    let base = format!("/invite/adult?{BOT_PARAM}={}", slot.as_str());
+    guild.map_or_else(|| base.clone(), |id| format!("{base}&{GUILD_PARAM}={id}"))
 }
 
 fn authorize_url(address: &str) -> Option<Url> {
@@ -116,6 +145,10 @@ pub(crate) async fn invite(cx: &Cx) -> Result<Response> {
         Some(raw) => match seat::parse_bot(&web.app, Some(&raw)) {
             Ok(Slot::Zayden) => configured.to_owned(),
             Ok(slot) => {
+                if slot_rating(slot) == Rating::Adult && !adult_confirmed(cx) {
+                    return see_other(adult_href(slot, requested_guild(cx)))
+                        .into_response(cx);
+                }
                 let swapped = web
                     .app
                     .default_application_id(slot)
@@ -133,4 +166,70 @@ pub(crate) async fn invite(cx: &Cx) -> Result<Response> {
         .unwrap_or(address);
 
     see_other(target).into_response(cx)
+}
+
+#[page("./adult", with(Metadata::new().title(ADULT_INVITE_TITLE)))]
+pub(crate) async fn adult_invite(cx: &Cx) -> Result<impl View> {
+    let web = web_state(cx)?;
+    let slot = requested_bot(cx)
+        .and_then(|raw| seat::parse_bot(&web.app, Some(&raw)).ok())
+        .filter(|slot| slot_rating(*slot) == Rating::Adult);
+    let Some(slot) = slot else {
+        return Err(not_found().into());
+    };
+    let name = slot.name();
+    let guild = requested_guild(cx).map(|id| id.to_string());
+    let heading = format!("{name} is for adults only (18+)");
+    let warning = format!(
+        "{name}'s games, questions and GIFs include sexual content. Add {name} only to a server where everyone who can use the bot is 18 or older."
+    );
+    let confirmation = format!(
+        "I confirm this server is for adults and everyone who can use {name} is 18 or older."
+    );
+
+    Ok(view! {
+        public_layout(
+            <div class="legal">
+                <h1>(format!("Add {name}"))</h1>
+                alert(
+                    variant: AlertVariant::Destructive,
+                    attrs: attributes! { role="alert" },
+                    alert_title((heading.as_str()))
+                    alert_description((warning.as_str()))
+                )
+                <form method="get" action="/invite" class="flex flex-col gap-4 mt-6">
+                    <input type="hidden" name=(BOT_PARAM) value=(slot.as_str())>
+                    if let Some(guild) = guild.as_deref() {
+                        <input type="hidden" name=(GUILD_PARAM) value=(guild)>
+                    }
+                    <div class="flex items-center gap-2">
+                        checkbox(
+                            attrs: attributes! {
+                                id="adult-ack"
+                                name=(CONFIRM_PARAM)
+                                value=(ADULT_CONFIRMED)
+                                required=""
+                            }
+                        )
+                        <label for="adult-ack">(confirmation.as_str())</label>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button
+                            type="submit"
+                            class=(button_variants(ButtonVariant::Primary, ButtonSize::Md))
+                        >
+                            "Continue to Discord"
+                        </button>
+                        <a
+                            href="/guilds"
+                            class=(button_variants(ButtonVariant::Secondary, ButtonSize::Md))
+                        >
+                            "Cancel"
+                        </a>
+                    </div>
+                </form>
+            </div>
+        )
+    }
+    .boxed())
 }

@@ -23,6 +23,8 @@ pub enum AdminError {
     Database(String),
     #[error("{0}")]
     Discord(String),
+    #[error("{0}")]
+    Party(String),
 }
 
 impl AdminError {
@@ -35,6 +37,44 @@ impl AdminError {
 impl From<sqlx::Error> for AdminError {
     fn from(e: sqlx::Error) -> Self {
         Self::Database(e.to_string())
+    }
+}
+
+impl From<party::PartyError> for AdminError {
+    fn from(e: party::PartyError) -> Self {
+        match e {
+            party::PartyError::NotFound => {
+                Self::Party("that item is no longer in the queue".to_owned())
+            },
+            party::PartyError::Database(e) => Self::Database(e.to_string()),
+            party::PartyError::InvalidBody
+            | party::PartyError::InvalidTrivia
+            | party::PartyError::UnexpectedTrivia
+            | party::PartyError::InvalidQotdHour
+            | party::PartyError::Changed
+            | party::PartyError::DeckFull
+            | party::PartyError::UnknownValue { .. }
+            | party::PartyError::Seed { .. }
+            | party::PartyError::Discord(_)
+            | party::PartyError::Json(_)
+            | party::PartyError::Round(_)
+            | party::PartyError::KindDisabled(_)
+            | party::PartyError::EmptyDeck(_)
+            | party::PartyError::GuildOnly
+            | party::PartyError::InvalidChoices
+            | party::PartyError::NoSpinTarget
+            | party::PartyError::NoChannelAccess
+            | party::PartyError::InvalidTarget
+            | party::PartyError::InvalidCustomId(_)
+            | party::PartyError::MissingOption(_)
+            | party::PartyError::NotManager
+            | party::PartyError::QotdNotSetUp
+            | party::PartyError::QotdPostFailed
+            | party::PartyError::UnknownAction
+            | party::PartyError::NoGif
+            | party::PartyError::NotOurMessage
+            | party::PartyError::ReportCooldown => Self::Party(e.to_string()),
+        }
     }
 }
 

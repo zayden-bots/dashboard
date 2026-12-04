@@ -570,9 +570,11 @@ async fn the_guild_list_frames_the_managed_guilds(
     let html = app.page("/guilds", Some(STAFF)).await.unwrap();
     for prefix in ["rail", "sheet"] {
         let admin = format!(
-            r#"<div class="{NAV_GROUP}"><p class="{NAV_HEADING}" id="{prefix}-admin">Admin</p><ul class="{NAV_LIST}" aria-labelledby="{prefix}-admin">{}{}{}</ul></div>"#,
+            r#"<div class="{NAV_GROUP}"><p class="{NAV_HEADING}" id="{prefix}-admin">Admin</p><ul class="{NAV_LIST}" aria-labelledby="{prefix}-admin">{}{}{}{}{}</ul></div>"#,
             nav_link("/admin/servers", Some(SHIELD), "All bot servers", false),
             nav_link("/admin/status", Some(SHIELD), "Bot status", false),
+            nav_link("/admin/prompts", Some(SHIELD), "Prompt review", false),
+            nav_link("/admin/gifs", Some(SHIELD), "GIF reports", false),
             nav_link(
                 "/admin/destiny2/loadouts",
                 Some(GAMEPAD),
@@ -773,8 +775,8 @@ async fn the_guild_frame_wraps_the_overview_and_nested_pages(
             "{group}: {html}"
         );
     }
-    assert_eq!(count(&html, &row()), 16, "{html}");
-    assert_eq!(count(&html, NOT_SYNCED), 12, "{html}");
+    assert_eq!(count(&html, &row()), 17, "{html}");
+    assert_eq!(count(&html, NOT_SYNCED), 13, "{html}");
     assert_eq!(count(&html, r#"role="switch""#), 1, "{html}");
     assert!(
         html.contains(&rack_switch("gambling", "Gambling &amp; Economy", true)),
@@ -882,7 +884,7 @@ async fn the_chrome_and_a_streamed_page_body_share_one_connection(
         assert!(html.contains(loaded), "{path}: {html}");
     }
     let html = app.page("/guild/7", Some(MEMBER)).await.unwrap();
-    assert_eq!(count(&html, &row()), 16, "{html}");
+    assert_eq!(count(&html, &row()), 17, "{html}");
 
     pool.close().await;
 }

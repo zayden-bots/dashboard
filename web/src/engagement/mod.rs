@@ -6,6 +6,7 @@ pub mod greetings;
 mod leaderboard_view;
 pub mod levels;
 mod parse;
+pub mod party;
 pub mod reaction_roles;
 
 pub use display::{

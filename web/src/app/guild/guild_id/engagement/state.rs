@@ -79,12 +79,13 @@ const DENIED: &str = "you need Manage Server in this server to change this";
 fn field_of(error: &EngagementError) -> Option<&str> {
     match error {
         EngagementError::UnknownField(name)
-        | EngagementError::DuplicateField(name) => Some(name),
-        EngagementError::MissingField(name) => Some(name),
+        | EngagementError::DuplicateField(name) => Some(name.as_str()),
+        EngagementError::MissingField(name) => Some(*name),
         EngagementError::Invalid("channel id")
         | EngagementError::ChannelAlreadyListed
         | EngagementError::ChannelListFull(_)
-        | EngagementError::ChannelNotListed => Some("channel_id"),
+        | EngagementError::ChannelNotListed
+        | EngagementError::QotdChannel => Some("channel_id"),
         EngagementError::EmojiAlreadyMapped => Some("emoji"),
         EngagementError::CooldownBelowFloor { label, .. } => {
             Some(if *label == "per-member" {
@@ -93,7 +94,13 @@ fn field_of(error: &EngagementError) -> Option<&str> {
                 "guild_cooldown"
             })
         },
+        EngagementError::PromptBody | EngagementError::PromptWyr => Some("body"),
+        EngagementError::PromptTrivia => Some("choice_1"),
+        EngagementError::QotdHour => Some("hour"),
         EngagementError::Invalid(_)
+        | EngagementError::PromptNotFound
+        | EngagementError::DeckFull
+        | EngagementError::BotAbsent(_)
         | EngagementError::Auth(_)
         | EngagementError::Guild(_)
         | EngagementError::Server(_)

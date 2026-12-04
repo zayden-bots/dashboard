@@ -52,6 +52,28 @@ pub enum EngagementError {
     MissingField(&'static str),
     #[error("the form's guild is not the page's guild")]
     GuildMismatch,
+    #[error("prompt text must be 1-500 characters")]
+    PromptBody,
+    #[error("a would-you-rather prompt needs two options separated by ` || `")]
+    PromptWyr,
+    #[error(
+        "trivia needs 2-4 choices of 1-100 characters, and the answer must be \
+         one of the filled-in choices"
+    )]
+    PromptTrivia,
+    #[error("that prompt isn't in this deck")]
+    PromptNotFound,
+    #[error("{0} isn't in this server")]
+    BotAbsent(&'static str),
+    #[error("pick a text or announcement channel in this server")]
+    QotdChannel,
+    #[error("the QOTD hour must be a whole number from 0 to 23 (UTC)")]
+    QotdHour,
+    #[error(
+        "this server already has 500 custom prompts for this bot; turn some off \
+         or edit them instead"
+    )]
+    DeckFull,
 }
 
 impl EngagementError {
@@ -73,7 +95,15 @@ impl EngagementError {
             | Self::UnknownField(_)
             | Self::DuplicateField(_)
             | Self::MissingField(_)
-            | Self::GuildMismatch => false,
+            | Self::GuildMismatch
+            | Self::PromptBody
+            | Self::PromptWyr
+            | Self::PromptTrivia
+            | Self::PromptNotFound
+            | Self::BotAbsent(_)
+            | Self::QotdChannel
+            | Self::QotdHour
+            | Self::DeckFull => false,
         }
     }
 

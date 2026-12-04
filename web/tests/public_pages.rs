@@ -677,14 +677,16 @@ async fn invite_for_maria_swaps_the_client_id() {
     let router =
         app(Some(web_state_for(Some(INVITE), Some(3)).await.unwrap())).unwrap();
 
-    let response = get(&router, "/invite?bot=maria", None).await.unwrap();
+    let response =
+        get(&router, "/invite?bot=maria&confirm=adult", None).await.unwrap();
     assert_eq!(StatusCode::SEE_OTHER, response.status());
     assert_eq!(
         INVITE.replace("client_id=1", "client_id=3"),
         response.headers()[header::LOCATION]
     );
 
-    let response = get(&router, "/invite?bot=maria&guild=7", None).await.unwrap();
+    let response =
+        get(&router, "/invite?bot=maria&guild=7&confirm=adult", None).await.unwrap();
     assert_eq!(
         format!(
             "{}&guild_id=7&disable_guild_select=true",
@@ -692,6 +694,64 @@ async fn invite_for_maria_swaps_the_client_id() {
         ),
         response.headers()[header::LOCATION]
     );
+}
+
+#[tokio::test]
+async fn invite_for_maria_asks_for_the_adult_acknowledgement_first() {
+    let router =
+        app(Some(web_state_for(Some(INVITE), Some(3)).await.unwrap())).unwrap();
+
+    for (path, expected) in [
+        ("/invite?bot=maria", "/invite/adult?bot=maria"),
+        ("/invite?bot=maria&guild=7", "/invite/adult?bot=maria&guild=7"),
+        ("/invite?bot=maria&confirm=yes", "/invite/adult?bot=maria"),
+        ("/invite?bot=maria&confirm=", "/invite/adult?bot=maria"),
+    ] {
+        let response = get(&router, path, None).await.unwrap();
+        assert_eq!(StatusCode::SEE_OTHER, response.status(), "{path}");
+        assert_eq!(expected, response.headers()[header::LOCATION], "{path}");
+    }
+
+    let response = get(&router, "/invite", None).await.unwrap();
+    assert_eq!(INVITE, response.headers()[header::LOCATION]);
+}
+
+#[tokio::test]
+async fn the_adult_acknowledgement_requires_a_checkbox_and_keeps_the_guild() {
+    let router =
+        app(Some(web_state_for(Some(INVITE), Some(3)).await.unwrap())).unwrap();
+    let response =
+        get(&router, "/invite/adult?bot=maria&guild=7", None).await.unwrap();
+    assert_eq!(StatusCode::OK, response.status());
+    let html = body_text(response).await.unwrap();
+
+    assert!(html.contains("<title>Add Maria - Zayden</title>"));
+    let form =
+        between(&html, r#"<form method="get" action="/invite""#, "</form>").unwrap();
+    assert!(form.contains(r#"name="bot" value="maria""#), "{form}");
+    assert!(form.contains(r#"name="guild" value="7""#), "{form}");
+    assert!(form.contains(r#"name="confirm""#), "{form}");
+    assert!(form.contains(r#"value="adult""#), "{form}");
+    assert!(form.contains("required"), "{form}");
+    assert!(form.contains("Continue to Discord"));
+    assert!(strip_tags(&html).contains("Maria is for adults only (18+)"));
+
+    let response = get(&router, "/invite/adult?bot=maria", None).await.unwrap();
+    let html = body_text(response).await.unwrap();
+    assert!(!html.contains(r#"name="guild""#));
+}
+
+#[tokio::test]
+async fn the_adult_acknowledgement_is_only_for_adult_bots() {
+    let router =
+        app(Some(web_state_for(Some(INVITE), Some(3)).await.unwrap())).unwrap();
+
+    for path in
+        ["/invite/adult?bot=zayden", "/invite/adult", "/invite/adult?bot=enzo"]
+    {
+        let response = get(&router, path, None).await.unwrap();
+        assert_eq!(StatusCode::NOT_FOUND, response.status(), "{path}");
+    }
 }
 
 #[tokio::test]

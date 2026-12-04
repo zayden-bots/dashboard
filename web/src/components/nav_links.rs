@@ -14,6 +14,8 @@ use super::badge::{BadgeVariant, badge_variants};
 use super::icons::{Icon, icon};
 use crate::admin::{guild_operator_access, is_admin, is_operator};
 use crate::app::admin::d2::loadouts::loadouts_page;
+use crate::app::admin::gifs::gifs;
+use crate::app::admin::prompts::prompts;
 use crate::app::admin::servers::servers;
 use crate::app::admin::status::status;
 use crate::app::guild::guild_id;
@@ -80,6 +82,12 @@ pub async fn nav_links(
     let bot_status = href!(status);
     let bot_status_current = bot_status.is_current(cx).then_some("page");
     let bot_status = bot_status.resolve(cx);
+    let prompt_review = href!(prompts);
+    let prompt_review_current = prompt_review.is_current(cx).then_some("page");
+    let prompt_review = prompt_review.resolve(cx);
+    let gif_reports = href!(gifs);
+    let gif_reports_current = gif_reports.is_current(cx).then_some("page");
+    let gif_reports = gif_reports.resolve(cx);
     let loadouts = href!(loadouts_page).resolve(cx);
 
     Ok(view! {
@@ -163,6 +171,18 @@ pub async fn nav_links(
                                 label: "Bot status",
                                 icon_name: Some(Icon::Shield),
                                 aria_current: bot_status_current
+                            )
+                            nav_item(
+                                href: &prompt_review,
+                                label: "Prompt review",
+                                icon_name: Some(Icon::Shield),
+                                aria_current: prompt_review_current
+                            )
+                            nav_item(
+                                href: &gif_reports,
+                                label: "GIF reports",
+                                icon_name: Some(Icon::Shield),
+                                aria_current: gif_reports_current
                             )
                         }
                         if admin {
