@@ -130,6 +130,7 @@ fn party_error(error: PartyError, kind: Option<PromptKind>) -> EngagementError {
         | PartyError::QotdNotSetUp
         | PartyError::QotdPostFailed
         | PartyError::UnknownAction
+        | PartyError::StyleUnavailable
         | PartyError::NoGif
         | PartyError::NotOurMessage
         | PartyError::ReportCooldown) => server_err(other),

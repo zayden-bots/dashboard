@@ -16,7 +16,7 @@ use super::action::{FormAction, page_href, path_segment};
 use super::fields::{load_error, load_problem};
 use super::header::page_header;
 use super::state::{Done, PageState, rerender, settle};
-use crate::app::guild::guild_id::{self, guild_id};
+use crate::app::guild::guild_id::guild_id;
 use crate::components::empty_state::empty_state;
 use crate::components::field_row::form_summary;
 use crate::components::flash::flash;
@@ -79,7 +79,7 @@ impl CountingAction {
     }
 }
 
-pub(in guild_id::engagement) fn action_names() -> Vec<&'static str>
+pub(in crate::app::guild::guild_id::engagement) fn action_names() -> Vec<&'static str>
 {
     CountingAction::ALL.iter().map(|action| action.name()).collect()
 }
