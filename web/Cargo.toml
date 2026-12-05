@@ -12,10 +12,12 @@ workspace = true
 
 [dependencies]
 accounts = { workspace = true }
+arcade = { workspace = true }
 base64 = { workspace = true, features = ["alloc"] }
 deadlock = { workspace = true }
 deadlock-protocol = { workspace = true }
 destiny2 = { workspace = true }
+discover = { workspace = true }
 dotenvy = { workspace = true }
 governor = { workspace = true }
 greetings = { workspace = true }

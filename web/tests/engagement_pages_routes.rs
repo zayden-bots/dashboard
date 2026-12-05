@@ -2604,6 +2604,222 @@ async fn an_unreachable_database_leaves_each_page_with_its_load_error() {
     }
 }
 
+impl Harness {
+    async fn seat_zayden(&self, guild: i64) -> TestResult {
+        zayden_app::guilds::GuildPresence::joined(
+            &self.pool,
+            guild,
+            APP_ID.cast_signed(),
+            jiff::Timestamp::now(),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn post_admin(
+        &self,
+        path: &str,
+        fields: &[(&str, &str)],
+    ) -> TestResult<Answer> {
+        self.post(path, fields, Some(ADMIN)).await
+    }
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_arcade_page_saves_the_pie_rate_and_refuses_bad_posts(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.mock_free_guild(7);
+    app.guild_directory(7);
+    app.seat_zayden(7).await.unwrap();
+
+    let html = app.page("/guild/7/arcade").await.unwrap();
+    assert!(html.contains("Pie catch"), "{html}");
+
+    let saved = app
+        .post_admin("/guild/7/arcade/save-rate", &[("guild", "7"), ("rate", "40")])
+        .await
+        .unwrap();
+    assert_eq!(saved.status, StatusCode::SEE_OTHER);
+    assert_eq!(arcade::settings::load(&pool, 7).await.unwrap().pie_rate, 40);
+
+    let too_high = app
+        .post_admin("/guild/7/arcade/save-rate", &[("guild", "7"), ("rate", "101")])
+        .await
+        .unwrap();
+    assert_eq!(too_high.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let other_guild = app
+        .post_admin("/guild/7/arcade/save-rate", &[("guild", "8"), ("rate", "10")])
+        .await
+        .unwrap();
+    assert_eq!(other_guild.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let extra = app
+        .post_admin("/guild/7/arcade/save-rate", &[
+            ("guild", "7"),
+            ("rate", "10"),
+            ("x", "1"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(extra.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let member = app
+        .post(
+            "/guild/7/arcade/save-rate",
+            &[("guild", "7"), ("rate", "10")],
+            Some(MEMBER),
+        )
+        .await
+        .unwrap();
+    assert_eq!(member.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(arcade::settings::load(&pool, 7).await.unwrap().pie_rate, 40);
+
+    let unknown =
+        app.post_admin("/guild/7/arcade/nope", &[("guild", "7")]).await.unwrap();
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_discover_page_saves_chess_only_for_a_text_channel(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.mock_free_guild(7);
+    app.guild_directory(7);
+    app.discord.get(
+        "/guilds/7/channels",
+        &list(&[channel_json(21, "chat", 0, 2), channel_json(24, "voice", 2, 3)]),
+    );
+    app.seat_zayden(7).await.unwrap();
+
+    let html = app.page("/guild/7/discover").await.unwrap();
+    assert!(html.contains("Daily chess puzzle"), "{html}");
+
+    let voice = app
+        .post_admin("/guild/7/discover/save-chess", &[
+            ("guild", "7"),
+            ("channel_id", "24"),
+            ("hour", "7"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(voice.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        discover::settings::get(&pool, 7).await.unwrap().chess_channel_id,
+        None
+    );
+
+    let saved = app
+        .post_admin("/guild/7/discover/save-chess", &[
+            ("guild", "7"),
+            ("channel_id", "21"),
+            ("hour", "7"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(saved.status, StatusCode::SEE_OTHER);
+    let stored = discover::settings::get(&pool, 7).await.unwrap();
+    assert_eq!(stored.chess_channel_id, Some(21));
+    assert_eq!(stored.chess_hour_utc, 7);
+    assert_eq!(stored.freegames_seen_ids, Vec::<i64>::new());
+    assert_eq!(stored.chess_last_posted, None);
+
+    let posted = jiff::civil::date(2026, 1, 2);
+    assert!(discover::settings::claim_chess(&pool, 7, posted).await.unwrap());
+    assert!(
+        discover::settings::claim_freegames(&pool, 7, &[], &[5, 6]).await.unwrap()
+    );
+
+    let resaved = app
+        .post_admin("/guild/7/discover/save-chess", &[
+            ("guild", "7"),
+            ("channel_id", "21"),
+            ("hour", "9"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(resaved.status, StatusCode::SEE_OTHER);
+    let stored = discover::settings::get(&pool, 7).await.unwrap();
+    assert_eq!(stored.chess_hour_utc, 9);
+    assert_eq!(stored.chess_last_posted, Some(posted));
+    assert_eq!(stored.freegames_seen_ids, [5, 6]);
+
+    let off = app
+        .post_admin("/guild/7/discover/chess-off", &[("guild", "7")])
+        .await
+        .unwrap();
+    assert_eq!(off.status, StatusCode::SEE_OTHER);
+    let stored = discover::settings::get(&pool, 7).await.unwrap();
+    assert_eq!(stored.chess_channel_id, None);
+    assert_eq!(stored.chess_hour_utc, 9);
+    assert_eq!(stored.chess_last_posted, Some(posted));
+    assert_eq!(stored.freegames_seen_ids, [5, 6]);
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_arcade_page_removes_unlisted_pie_channels_and_enforces_the_cap(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.mock_free_guild(7);
+    app.guild_directory(7);
+    app.seat_zayden(7).await.unwrap();
+
+    arcade::settings::add_pie_channel(&pool, 7, 999).await.unwrap();
+    let removed = app
+        .post_admin("/guild/7/arcade/remove-pie", &[
+            ("guild", "7"),
+            ("channel_id", "999"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(removed.status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        arcade::settings::load(&pool, 7).await.unwrap().pie_channel_ids,
+        Vec::<i64>::new()
+    );
+    let again = app
+        .post_admin("/guild/7/arcade/remove-pie", &[
+            ("guild", "7"),
+            ("channel_id", "999"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(again.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    for id in 1001..=1010 {
+        arcade::settings::add_pie_channel(&pool, 7, id).await.unwrap();
+    }
+    let full = app
+        .post_admin("/guild/7/arcade/add-pie", &[
+            ("guild", "7"),
+            ("channel_id", "21"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(full.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(full.html.contains("at most 10 pie channels"), "{}", full.html);
+    assert_eq!(
+        arcade::settings::load(&pool, 7).await.unwrap().pie_channel_ids.len(),
+        10
+    );
+
+    app.pool.close().await;
+}
+
 /// Seeded so the account menu never asks Discord for the signed-in user.
 async fn seed_users(users: &SessionUsersCache, ids: &[i64]) {
     for &id in ids {

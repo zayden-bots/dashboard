@@ -74,6 +74,16 @@ pub enum EngagementError {
          or edit them instead"
     )]
     DeckFull,
+    #[error("pick a text or announcement channel in this server")]
+    TextChannel,
+    #[error(
+        "a server can have at most 10 pie channels; remove one before adding another"
+    )]
+    PieChannelsFull,
+    #[error("the pie chance must be a whole number from 0 to 100")]
+    PieRate,
+    #[error("the chess hour must be a whole number from 0 to 23 (UTC)")]
+    ChessHour,
 }
 
 impl EngagementError {
@@ -103,7 +113,11 @@ impl EngagementError {
             | Self::BotAbsent(_)
             | Self::QotdChannel
             | Self::QotdHour
-            | Self::DeckFull => false,
+            | Self::DeckFull
+            | Self::TextChannel
+            | Self::PieChannelsFull
+            | Self::PieRate
+            | Self::ChessHour => false,
         }
     }
 

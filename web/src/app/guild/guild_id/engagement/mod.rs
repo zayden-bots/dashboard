@@ -1,5 +1,7 @@
 use topcoat::router::segment;
 mod action;
+mod arcade;
+mod discover;
 mod fields;
 pub mod greetings;
 mod header;
@@ -14,6 +16,8 @@ pub const LEVELS_TITLE: &str = "Levels - Zayden Dashboard";
 pub const REACTION_ROLES_TITLE: &str = "Reaction roles - Zayden Dashboard";
 pub const GREETINGS_TITLE: &str = "Greetings - Zayden Dashboard";
 pub const PARTY_TITLE: &str = "Party games - Zayden Dashboard";
+pub const ARCADE_TITLE: &str = "Arcade - Zayden Dashboard";
+pub const DISCOVER_TITLE: &str = "Discover - Zayden Dashboard";
 
 #[must_use]
 pub fn reaction_role_actions() -> Vec<&'static str> {
@@ -28,4 +32,14 @@ pub fn greeting_actions() -> Vec<&'static str> {
 #[must_use]
 pub fn party_actions() -> Vec<&'static str> {
     party::action_names()
+}
+
+#[must_use]
+pub fn arcade_actions() -> Vec<&'static str> {
+    arcade::action_names()
+}
+
+#[must_use]
+pub fn discover_actions() -> Vec<&'static str> {
+    discover::action_names()
 }

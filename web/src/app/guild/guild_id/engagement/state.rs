@@ -85,7 +85,10 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         | EngagementError::ChannelAlreadyListed
         | EngagementError::ChannelListFull(_)
         | EngagementError::ChannelNotListed
-        | EngagementError::QotdChannel => Some("channel_id"),
+        | EngagementError::QotdChannel
+        | EngagementError::TextChannel
+        | EngagementError::PieChannelsFull => Some("channel_id"),
+        EngagementError::PieRate => Some("rate"),
         EngagementError::EmojiAlreadyMapped => Some("emoji"),
         EngagementError::CooldownBelowFloor { label, .. } => {
             Some(if *label == "per-member" {
@@ -96,7 +99,7 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         },
         EngagementError::PromptBody | EngagementError::PromptWyr => Some("body"),
         EngagementError::PromptTrivia => Some("choice_1"),
-        EngagementError::QotdHour => Some("hour"),
+        EngagementError::QotdHour | EngagementError::ChessHour => Some("hour"),
         EngagementError::Invalid(_)
         | EngagementError::PromptNotFound
         | EngagementError::DeckFull

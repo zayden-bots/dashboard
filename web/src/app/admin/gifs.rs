@@ -49,7 +49,7 @@ path_param!(action);
 const PATH: &str = "/admin/gifs";
 const TIME_FORMAT: &str = "%Y-%m-%d %H:%M UTC";
 const MAX_URL_CHARS: usize = 2048;
-const UNBLOCK_PROMPT: &str = "The GIF can be shown by /act again.";
+const UNBLOCK_PROMPT: &str = "The GIF can be shown by /emote again.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Verdict {
@@ -159,7 +159,7 @@ async fn gif_report_page(
                 <div>
                     <h1>"GIF reports"</h1>
                     <p class="page-lead">
-                        "GIFs members reported from /act. They are blocked right away; keep them blocked or unblock them."
+                        "GIFs members reported from /emote. They are blocked right away; keep them blocked or unblock them."
                     </p>
                 </div>
             </div>

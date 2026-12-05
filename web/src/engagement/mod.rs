@@ -1,7 +1,10 @@
+pub mod arcade;
+pub mod discover;
 mod display;
 mod dto;
 mod error;
 mod form;
+pub mod games;
 pub mod greetings;
 mod leaderboard_view;
 pub mod levels;

@@ -98,6 +98,8 @@ fn the_module_list_keeps_its_labels_links_and_order() {
         ("Temp voice", "/guild/7/temp-voice", None),
         ("LFG", "/guild/7/lfg", None),
         ("Party games", "/guild/7/party", Some("party")),
+        ("Arcade", "/guild/7/arcade", Some("arcade")),
+        ("Discover", "/guild/7/discover", Some("discover")),
         ("Deadlock", "/guild/7/deadlock", Some("deadlock")),
         ("AI Chat", "/guild/7/ai", Some("ai")),
         ("Patreon", "/guild/7/patreon", Some("patreon")),
@@ -134,6 +136,8 @@ fn the_groups_hold_every_entry_after_server_settings_in_order() {
             "Temp voice",
             "LFG",
             "Party games",
+            "Arcade",
+            "Discover",
             "Deadlock",
         ]),
         ("Integrations", vec!["AI Chat", "Patreon", "YouTube"]),
@@ -168,6 +172,8 @@ fn every_entry_keeps_its_lead() {
         ),
         ("LFG", "Where looking-for-group posts go and who they ping."),
         ("Party games", ""),
+        ("Arcade", ""),
+        ("Discover", ""),
         ("Deadlock", "Patch-note announcements for Deadlock."),
         ("AI Chat", "Whether Zayden answers when mentioned, and where."),
         (
@@ -202,7 +208,9 @@ fn an_unknown_section_falls_back_to_general() {
 fn configure_links_follow_the_module_id() {
     let configurable: Vec<_> = [
         "ai",
+        "arcade",
         "deadlock",
+        "discover",
         "family",
         "greetings",
         "honeypot",
@@ -218,7 +226,9 @@ fn configure_links_follow_the_module_id() {
 
     assert_eq!(configurable, [
         Some("AI Chat"),
+        Some("Arcade"),
         Some("Deadlock"),
+        Some("Discover"),
         Some("Family"),
         Some("Greetings"),
         Some("Honeypot"),
