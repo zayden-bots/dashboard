@@ -2820,6 +2820,67 @@ async fn the_arcade_page_removes_unlisted_pie_channels_and_enforces_the_cap(
     app.pool.close().await;
 }
 
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_counting_page_adds_and_removes_channels_and_enforces_the_free_cap(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.mock_free_guild(7);
+    app.guild_directory(7);
+    app.seat_zayden(7).await.unwrap();
+
+    counting::settings::add_channel(&pool, 7, 999, false).await.unwrap();
+    let full = app
+        .post_admin("/guild/7/counting/add-channel", &[
+            ("guild", "7"),
+            ("channel_id", "21"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(full.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        full.html.contains("free servers get 1 counting channel"),
+        "{}",
+        full.html
+    );
+    assert_eq!(counting::settings::list(&pool, 7).await.unwrap().len(), 1);
+
+    let removed = app
+        .post_admin("/guild/7/counting/remove-channel", &[
+            ("guild", "7"),
+            ("channel_id", "999"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(removed.status, StatusCode::SEE_OTHER);
+    assert_eq!(counting::settings::list(&pool, 7).await.unwrap(), Vec::new());
+
+    let again = app
+        .post_admin("/guild/7/counting/remove-channel", &[
+            ("guild", "7"),
+            ("channel_id", "999"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(again.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(again.html.contains("not on this server's list"), "{}", again.html);
+
+    let added = app
+        .post_admin("/guild/7/counting/add-channel", &[
+            ("guild", "7"),
+            ("channel_id", "21"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(added.status, StatusCode::SEE_OTHER);
+    let listed = counting::settings::list(&pool, 7).await.unwrap();
+    assert_eq!(listed.iter().map(|c| c.channel_id).collect::<Vec<_>>(), [21]);
+
+    app.pool.close().await;
+}
+
 /// Seeded so the account menu never asks Discord for the signed-in user.
 async fn seed_users(users: &SessionUsersCache, ids: &[i64]) {
     for &id in ids {

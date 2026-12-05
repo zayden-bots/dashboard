@@ -80,6 +80,12 @@ pub enum EngagementError {
         "a server can have at most 10 pie channels; remove one before adding another"
     )]
     PieChannelsFull,
+    #[error("free servers get 1 counting channel; Zayden Pro unlocks up to 5")]
+    CountingChannelsFree,
+    #[error(
+        "a server can have at most 5 counting channels; remove one before adding another"
+    )]
+    CountingChannelsFull,
     #[error("the pie chance must be a whole number from 0 to 100")]
     PieRate,
     #[error("the chess hour must be a whole number from 0 to 23 (UTC)")]
@@ -116,6 +122,8 @@ impl EngagementError {
             | Self::DeckFull
             | Self::TextChannel
             | Self::PieChannelsFull
+            | Self::CountingChannelsFree
+            | Self::CountingChannelsFull
             | Self::PieRate
             | Self::ChessHour => false,
         }

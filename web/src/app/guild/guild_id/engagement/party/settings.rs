@@ -54,7 +54,11 @@ pub(super) async fn kinds_section(
     let kinds = PromptKind::ALL;
 
     Ok(view! {
-        <section class="settings-section" id=(KINDS) aria-labelledby="party-kinds-title">
+        <section
+            class="settings-section"
+            id=(KINDS)
+            aria-labelledby="party-kinds-title"
+        >
             <h2 class="label" id="party-kinds-title">"Game types"</h2>
             <p class="page-lead">
                 "Untick a game type to switch it off in this server."
@@ -175,7 +179,10 @@ pub(super) async fn qotd_section(
                     <div class="form-actions">
                         <button
                             type="submit"
-                            class=(button_variants(ButtonVariant::Secondary, ButtonSize::Md))
+                            class=(button_variants(
+                                ButtonVariant::Secondary,
+                                ButtonSize::Md,
+                            ))
                         >
                             "Turn off"
                         </button>

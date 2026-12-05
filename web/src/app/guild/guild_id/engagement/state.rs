@@ -87,7 +87,9 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         | EngagementError::ChannelNotListed
         | EngagementError::QotdChannel
         | EngagementError::TextChannel
-        | EngagementError::PieChannelsFull => Some("channel_id"),
+        | EngagementError::PieChannelsFull
+        | EngagementError::CountingChannelsFree
+        | EngagementError::CountingChannelsFull => Some("channel_id"),
         EngagementError::PieRate => Some("rate"),
         EngagementError::EmojiAlreadyMapped => Some("emoji"),
         EngagementError::CooldownBelowFloor { label, .. } => {

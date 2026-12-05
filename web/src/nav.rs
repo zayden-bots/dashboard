@@ -141,6 +141,12 @@ const ARCADE: ModuleNav = ModuleNav {
     module_id: Some("arcade"),
 };
 
+const COUNTING: ModuleNav = ModuleNav {
+    label: "Counting",
+    dest: Dest::Page("counting"),
+    module_id: Some("counting"),
+};
+
 const DISCOVER: ModuleNav = ModuleNav {
     label: "Discover",
     dest: Dest::Page("discover"),
@@ -201,7 +207,9 @@ pub const GROUPS: &[NavGroup] = &[
     NavGroup { label: "Support & safety", entries: &[SUPPORT, HONEYPOT] },
     NavGroup {
         label: "Voice & games",
-        entries: &[MUSIC, TEMP_VOICE, LFG, PARTY, ARCADE, DISCOVER, DEADLOCK],
+        entries: &[
+            MUSIC, TEMP_VOICE, LFG, PARTY, ARCADE, COUNTING, DISCOVER, DEADLOCK,
+        ],
     },
     NavGroup { label: "Integrations", entries: &[AI_CHAT, PATREON, YOUTUBE] },
 ];
@@ -219,6 +227,7 @@ pub const MODULES: &[ModuleNav] = &[
     LFG,
     PARTY,
     ARCADE,
+    COUNTING,
     DISCOVER,
     DEADLOCK,
     AI_CHAT,

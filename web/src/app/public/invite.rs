@@ -216,13 +216,19 @@ pub(crate) async fn adult_invite(cx: &Cx) -> Result<impl View> {
                     <div class="flex flex-wrap gap-2">
                         <button
                             type="submit"
-                            class=(button_variants(ButtonVariant::Primary, ButtonSize::Md))
+                            class=(button_variants(
+                                ButtonVariant::Primary,
+                                ButtonSize::Md,
+                            ))
                         >
                             "Continue to Discord"
                         </button>
                         <a
                             href="/guilds"
-                            class=(button_variants(ButtonVariant::Secondary, ButtonSize::Md))
+                            class=(button_variants(
+                                ButtonVariant::Secondary,
+                                ButtonSize::Md,
+                            ))
                         >
                             "Cancel"
                         </a>

@@ -394,12 +394,7 @@ async fn party_body(
                 page: page,
                 state: state
             )
-            qotd_section(
-                guild_id: guild_id,
-                current: current,
-                page: page,
-                state: state
-            )
+            qotd_section(guild_id: guild_id, current: current, page: page, state: state)
             deck_section(
                 guild_id: guild_id,
                 current: current,
@@ -440,12 +435,15 @@ async fn seat_tabs(
                         kind: party_view.kind,
                         page: 1,
                         edit: None,
-                    }
-                    .href(&segment);
+                    }.href(&segment);
                     let label = format!(
                         "{} \u{b7} {}",
                         seat.name,
-                        if slot_rating(seat.slot) == Rating::Adult { "18+" } else { "16+" },
+                        if slot_rating(seat.slot) == Rating::Adult {
+                            "18+"
+                        } else {
+                            "16+"
+                        },
                     );
                     tabs_trigger(
                         active: seat.slot == current.slot,

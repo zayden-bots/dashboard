@@ -145,6 +145,7 @@ redundant_pub_crate = "allow"
 # -- Org repositories (one ref per repository)
 accounts = { git = "https://github.com/zayden-bots/modules" }
 arcade = { git = "https://github.com/zayden-bots/modules" }
+counting = { git = "https://github.com/zayden-bots/modules" }
 deadlock = { git = "https://github.com/zayden-bots/modules" }
 destiny2 = { git = "https://github.com/zayden-bots/modules" }
 discover = { git = "https://github.com/zayden-bots/modules" }

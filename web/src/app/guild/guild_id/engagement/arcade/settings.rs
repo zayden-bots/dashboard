@@ -2,17 +2,7 @@ use topcoat::Result;
 use topcoat::context::Cx;
 use topcoat::view::{View, ViewExt, component, view};
 
-use super::{
-    ADD_PIE_FORM,
-    ArcadeAction,
-    COUNTING,
-    COUNTING_FORM,
-    COUNTING_OFF_FORM,
-    PAGE,
-    PIES,
-    RATE_FORM,
-    REMOVE_PIE_FORM,
-};
+use super::{ADD_PIE_FORM, ArcadeAction, PAGE, PIES, RATE_FORM, REMOVE_PIE_FORM};
 use crate::app::guild::guild_id::engagement::action::form_action;
 use crate::app::guild::guild_id::engagement::state::PageState;
 use crate::components::button::{ButtonSize, ButtonVariant, button_variants};
@@ -106,7 +96,10 @@ pub(super) async fn pie_section(
                     <div class="form-actions">
                         <button
                             type="submit"
-                            class=(button_variants(ButtonVariant::Secondary, ButtonSize::Md))
+                            class=(button_variants(
+                                ButtonVariant::Secondary,
+                                ButtonSize::Md,
+                            ))
                             data-pending-label="Adding\u{2026}"
                         >
                             "Add channel"
@@ -185,113 +178,4 @@ async fn pie_row(
             )
         )
     })
-}
-
-#[component]
-pub(super) async fn counting_section(
-    cx: &Cx,
-    guild_id: &str,
-    page: &ArcadePage,
-    state: &PageState,
-) -> Result<impl View> {
-    let sent = state.sent(COUNTING_FORM);
-    let sent_off = state.sent(COUNTING_OFF_FORM);
-    let channels = page.channels.as_deref().unwrap_or_default();
-    let status = page.config.counting_channel_id.map_or_else(
-        || "Off".to_owned(),
-        |id| format!("On in {}", channel_label(channels, &id.to_string())),
-    );
-    let stored = page.config.counting_channel_id.map_or_default(|id| id.to_string());
-    let stats = page.counting.as_ref().map(|row| {
-        (
-            row.state.current.to_string(),
-            row.state.best.to_string(),
-            row.state.fails.to_string(),
-        )
-    });
-    let all: Vec<Channel> = page
-        .channels
-        .as_ref()
-        .map_or_default(|channels| channels.iter().map(Channel::from).collect());
-    let built = channel_options(
-        page.channels.as_ref().map(|_| all.as_slice()).map_err(String::as_str),
-        TEXT_KINDS,
-    );
-    let options = built.ok().ok_or(CHANNELS_UNAVAILABLE);
-    let is_on = page.config.counting_channel_id.is_some();
-
-    Ok(view! {
-        <section
-            class="settings-section"
-            id=(COUNTING)
-            aria-labelledby="arcade-counting-title"
-        >
-            <h2 class="label" id="arcade-counting-title">"Counting"</h2>
-            <p class="page-lead">(status.as_str())</p>
-            if let Some((current, best, fails)) = &stats {
-                <dl class="flex flex-wrap gap-6">
-                    <div>
-                        <dt class="label">"Current count"</dt>
-                        <dd>(current.as_str())</dd>
-                    </div>
-                    <div>
-                        <dt class="label">"Best"</dt>
-                        <dd>(best.as_str())</dd>
-                    </div>
-                    <div>
-                        <dt class="label">"Fails"</dt>
-                        <dd>(fails.as_str())</dd>
-                    </div>
-                </dl>
-            }
-            <form
-                method="post"
-                action=(form_action(guild_id, PAGE, ArcadeAction::Counting))
-                data-pending=""
-                data-dirty-guard=""
-            >
-                if let Some(message) = sent.summary() {
-                    form_summary(form: COUNTING_FORM, message: message)
-                }
-                <input type="hidden" name="guild" value=(guild_id)>
-                select_row(
-                    form: COUNTING_FORM,
-                    name: "channel_id",
-                    label: "Channel",
-                    selected: sent.value("channel_id", &stored),
-                    options: options,
-                    required: true,
-                    help: Some(
-                        "Moving counting to another channel starts the count again from 1.",
-                    ),
-                    error: sent.error("channel_id")
-                )
-                save_bar(notice: state.notice_for(COUNTING))
-            </form>
-            if is_on {
-                <form
-                    method="post"
-                    action=(form_action(guild_id, PAGE, ArcadeAction::CountingOff))
-                    data-pending=""
-                >
-                    if let Some(message) = sent_off.summary() {
-                        form_summary(form: COUNTING_OFF_FORM, message: message)
-                    }
-                    <input type="hidden" name="guild" value=(guild_id)>
-                    <p class="field-hint">
-                        "Turning counting off resets the current count. Best and fails are kept."
-                    </p>
-                    <div class="form-actions">
-                        <button
-                            type="submit"
-                            class=(button_variants(ButtonVariant::Secondary, ButtonSize::Md))
-                        >
-                            "Turn off"
-                        </button>
-                    </div>
-                </form>
-            }
-        </section>
-    }
-    .boxed())
 }

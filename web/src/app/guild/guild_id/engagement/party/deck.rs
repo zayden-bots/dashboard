@@ -57,10 +57,7 @@ pub(super) async fn deck_section(
                         attrs: attributes! { id="party-kind" name="kind" },
                         #[key(kind.as_str())]
                         for kind in &kinds {
-                            <option
-                                value=(kind.as_str())
-                                selected=(*kind == deck.kind)
-                            >
+                            <option value=(kind.as_str()) selected=(*kind == deck.kind)>
                                 (kind_label(*kind))
                             </option>
                         }
@@ -214,7 +211,10 @@ async fn prompt_editor(
                 if editing.is_some() {
                     <div class="form-actions">
                         <a
-                            class=(button_variants(ButtonVariant::Secondary, ButtonSize::Md))
+                            class=(button_variants(
+                                ButtonVariant::Secondary,
+                                ButtonSize::Md,
+                            ))
                             (link_attrs(cx, cancel, PrefetchMode::Intent))
                         >
                             "Cancel"
@@ -290,8 +290,7 @@ async fn guild_table(
                         kind: deck.kind,
                         page: deck.page,
                         edit: Some(entry.prompt.id),
-                    }
-                    .href(&segment);
+                    }.href(&segment);
                     guild_row(
                         guild_id: guild_id,
                         current: current,
@@ -375,7 +374,10 @@ async fn guild_row(
                         )
                         <button
                             type="submit"
-                            class=(button_variants(ButtonVariant::Secondary, ButtonSize::Md))
+                            class=(button_variants(
+                                ButtonVariant::Secondary,
+                                ButtonSize::Md,
+                            ))
                         >
                             (toggle_label)
                         </button>
@@ -418,8 +420,7 @@ async fn shared_table(
                         kind: deck.kind,
                         page: deck.page,
                         edit: Some(entry.prompt.id),
-                    }
-                    .href(&segment);
+                    }.href(&segment);
                     shared_row(
                         guild_id: guild_id,
                         current: current,
@@ -472,7 +473,10 @@ async fn shared_row(
                 <div class="flex flex-wrap items-center gap-2">
                     if !replaced {
                         <a
-                            class=(button_variants(ButtonVariant::Secondary, ButtonSize::Md))
+                            class=(button_variants(
+                                ButtonVariant::Secondary,
+                                ButtonSize::Md,
+                            ))
                             (link_attrs(cx, edit_href, PrefetchMode::Intent))
                         >
                             "Edit for this server"
@@ -487,7 +491,10 @@ async fn shared_row(
                         )
                         <button
                             type="submit"
-                            class=(button_variants(ButtonVariant::Secondary, ButtonSize::Md))
+                            class=(button_variants(
+                                ButtonVariant::Secondary,
+                                ButtonSize::Md,
+                            ))
                         >
                             (toggle_label)
                         </button>

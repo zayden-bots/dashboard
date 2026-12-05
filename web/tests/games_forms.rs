@@ -1,7 +1,11 @@
 use std::collections::HashSet;
 
 use twilight_model::channel::ChannelType;
-use web::app::guild::guild_id::engagement::{arcade_actions, discover_actions};
+use web::app::guild::guild_id::engagement::{
+    arcade_actions,
+    counting_actions,
+    discover_actions,
+};
 use web::auth::ChannelInfo;
 use web::engagement::EngagementError;
 use web::engagement::arcade::{PieRateForm, parse_rate};
@@ -137,7 +141,8 @@ fn only_text_and_announcement_channels_are_game_channels() {
 
 #[test]
 fn action_names_are_distinct_path_segments() {
-    for names in [arcade_actions(), discover_actions()] {
+    assert_eq!(counting_actions(), ["add-channel", "remove-channel"]);
+    for names in [arcade_actions(), counting_actions(), discover_actions()] {
         assert_ne!(names.len(), 0);
         assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());
         for name in names {

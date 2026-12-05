@@ -123,7 +123,9 @@ pub(crate) async fn prompts(cx: &Cx) -> Result<impl View> {
     let notice = take_flash(cx);
 
     Ok(view! {
-        app_shell(prompt_review_page(rating: rating, page: page, notice: notice.as_ref()))
+        app_shell(
+            prompt_review_page(rating: rating, page: page, notice: notice.as_ref())
+        )
     }
     .boxed())
 }
@@ -259,7 +261,7 @@ async fn rating_tabs(cx: &Cx, rating: Option<Rating>) -> Result<impl View> {
                     attrs: link_attrs(
                         cx,
                         queue_href(Some(Rating::Teen), 1),
-                        PrefetchMode::Intent
+                        PrefetchMode::Intent,
                     ),
                     "Teen (Zayden)"
                 )
@@ -268,7 +270,7 @@ async fn rating_tabs(cx: &Cx, rating: Option<Rating>) -> Result<impl View> {
                     attrs: link_attrs(
                         cx,
                         queue_href(Some(Rating::Adult), 1),
-                        PrefetchMode::Intent
+                        PrefetchMode::Intent,
                     ),
                     "Adult (Maria)"
                 )

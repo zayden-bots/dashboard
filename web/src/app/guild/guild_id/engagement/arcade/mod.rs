@@ -10,7 +10,7 @@ use topcoat::runtime::{PrefetchMode, link_attrs};
 use topcoat::view::{View, ViewExt, component, view};
 use zayden_app::applications::Slot;
 
-use self::settings::{counting_section, pie_section};
+use self::settings::pie_section;
 use super::ARCADE_TITLE;
 use super::action::{FormAction, page_href, path_segment};
 use super::fields::{load_error, load_problem};
@@ -24,13 +24,11 @@ use crate::engagement::EngagementError;
 use crate::engagement::arcade::{
     PieRateForm,
     add_pie_channel,
-    counting_off,
     load_arcade_page,
     remove_pie_channel,
-    save_counting,
     save_pie_rate,
 };
-use crate::engagement::games::{ChannelForm, GuildForm};
+use crate::engagement::games::ChannelForm;
 use crate::guild::seat::overview_href;
 
 path_param!(action);
@@ -39,39 +37,26 @@ const PAGE: &str = "arcade";
 const TITLE: &str = "Arcade";
 
 const PIES: &str = "arcade-pies";
-const COUNTING: &str = "arcade-counting";
 
 const ADD_PIE_FORM: &str = "arcade-pie-add";
 const REMOVE_PIE_FORM: &str = "arcade-pie-remove";
 const RATE_FORM: &str = "arcade-rate";
-const COUNTING_FORM: &str = "arcade-counting";
-const COUNTING_OFF_FORM: &str = "arcade-counting-off";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ArcadeAction {
     AddPie,
     RemovePie,
     Rate,
-    Counting,
-    CountingOff,
 }
 
 impl FormAction for ArcadeAction {
-    const ALL: &'static [Self] = &[
-        Self::AddPie,
-        Self::RemovePie,
-        Self::Rate,
-        Self::Counting,
-        Self::CountingOff,
-    ];
+    const ALL: &'static [Self] = &[Self::AddPie, Self::RemovePie, Self::Rate];
 
     fn name(self) -> &'static str {
         match self {
             Self::AddPie => "add-pie",
             Self::RemovePie => "remove-pie",
             Self::Rate => "save-rate",
-            Self::Counting => "save-counting",
-            Self::CountingOff => "counting-off",
         }
     }
 }
@@ -82,15 +67,12 @@ impl ArcadeAction {
             Self::AddPie => ADD_PIE_FORM,
             Self::RemovePie => REMOVE_PIE_FORM,
             Self::Rate => RATE_FORM,
-            Self::Counting => COUNTING_FORM,
-            Self::CountingOff => COUNTING_OFF_FORM,
         }
     }
 
     const fn section(self) -> &'static str {
         match self {
             Self::AddPie | Self::RemovePie | Self::Rate => PIES,
-            Self::Counting | Self::CountingOff => COUNTING,
         }
     }
 
@@ -99,8 +81,6 @@ impl ArcadeAction {
             Self::AddPie => "Pie channel added.",
             Self::RemovePie => "Pie channel removed.",
             Self::Rate => "Pie chance saved.",
-            Self::Counting => "Counting channel saved.",
-            Self::CountingOff => "Counting turned off.",
         }
     }
 }
@@ -165,16 +145,6 @@ async fn save(
             form.ensure_path_guild(guild_id)?;
             save_pie_rate(cx, &form).await
         },
-        ArcadeAction::Counting => {
-            let form = ChannelForm::from_pairs(pairs)?;
-            form.ensure_path_guild(guild_id)?;
-            save_counting(cx, &form).await
-        },
-        ArcadeAction::CountingOff => {
-            let form = GuildForm::from_pairs(pairs)?;
-            form.ensure_path_guild(guild_id)?;
-            counting_off(cx, &form).await
-        },
     }
 }
 
@@ -196,7 +166,7 @@ async fn arcade_page(
             page_header(
                 guild_id: guild_id,
                 title: TITLE,
-                "Pie catching, counting and the arcade leaderboards. Changes reach Zayden within a minute."
+                "Pie catching and the arcade leaderboards. Changes reach Zayden within a minute."
             )
             <p class="field-hint">
                 "Turn the Arcade module on or off on the "
@@ -225,7 +195,6 @@ async fn arcade_page(
                 Ok(page) => {
                     if page.present {
                         pie_section(guild_id: guild_id, page: &page, state: state)
-                        counting_section(guild_id: guild_id, page: &page, state: state)
                     } else {
                         if let Some(failure) = state.any_failure() {
                             form_summary(form: "page", message: failure)

@@ -1,4 +1,5 @@
 pub mod arcade;
+pub mod counting;
 pub mod discover;
 mod display;
 mod dto;

@@ -14,6 +14,7 @@ workspace = true
 accounts = { workspace = true }
 arcade = { workspace = true }
 base64 = { workspace = true, features = ["alloc"] }
+counting = { workspace = true }
 deadlock = { workspace = true }
 deadlock-protocol = { workspace = true }
 destiny2 = { workspace = true }

@@ -108,7 +108,10 @@ pub(super) async fn chess_section(
                     <div class="form-actions">
                         <button
                             type="submit"
-                            class=(button_variants(ButtonVariant::Secondary, ButtonSize::Md))
+                            class=(button_variants(
+                                ButtonVariant::Secondary,
+                                ButtonSize::Md,
+                            ))
                         >
                             "Turn off"
                         </button>
@@ -195,7 +198,10 @@ pub(super) async fn freegames_section(
                     <div class="form-actions">
                         <button
                             type="submit"
-                            class=(button_variants(ButtonVariant::Secondary, ButtonSize::Md))
+                            class=(button_variants(
+                                ButtonVariant::Secondary,
+                                ButtonSize::Md,
+                            ))
                         >
                             "Turn off"
                         </button>
