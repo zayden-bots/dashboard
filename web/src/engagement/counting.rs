@@ -45,7 +45,17 @@ fn counting_error(error: CountingError) -> EngagementError {
         | CountingError::InvalidConsecutive
         | CountingError::InvalidDuration
         | CountingError::NeedManageRoles
-        | CountingError::UnsafeFailRole) => server_err(other),
+        | CountingError::UnsafeFailRole
+        | CountingError::NotInSequence
+        | CountingError::CountTooLarge
+        | CountingError::Unrepresentable
+        | CountingError::InvalidStep
+        | CountingError::InvalidCheckpoint
+        | CountingError::InvalidCooldown
+        | CountingError::BypassRoleLimit
+        | CountingError::WebhookNeedsPro
+        | CountingError::NeedManageWebhooks
+        | CountingError::WebhookCreateFailed) => server_err(other),
     }
 }
 

@@ -82,7 +82,7 @@ pub(super) async fn channels_section(
             } else {
                 data_table(
                     caption: "Counting channels",
-                    columns: &["Channel", "Next", "Best", "Fails", "Rules", "Action"],
+                    columns: &["Channel", "Next", "Mode", "Best", "Fails", "Rules", "Action"],
                     #[key(row.channel_id)]
                     for row in &page.rows {
                         counting_row(
@@ -90,7 +90,12 @@ pub(super) async fn channels_section(
                             label: channel_label(channels, &row.channel_id.to_string()),
                             next: expected(&row.state, row.rules).map_or_else(
                                 || "-".to_owned(),
-                                |next| next.to_string(),
+                                |next| row.system.format(next),
+                            ),
+                            mode: format!(
+                                "{} · {}",
+                                row.system.label(),
+                                row.rules.sequence.describe()
                             ),
                             best: row.state.best.to_string(),
                             fails: row.state.fails.to_string(),
@@ -147,6 +152,7 @@ async fn counting_row(
     guild_id: &str,
     label: String,
     next: String,
+    mode: String,
     best: String,
     fails: String,
     rules: String,
@@ -161,6 +167,7 @@ async fn counting_row(
         data_row(
             data_cell(label: "Channel", header: true, (label.as_str()))
             data_cell(label: "Next", (next.as_str()))
+            data_cell(label: "Mode", (mode.as_str()))
             data_cell(label: "Best", (best.as_str()))
             data_cell(label: "Fails", (fails.as_str()))
             data_cell(label: "Rules", (rules.as_str()))
