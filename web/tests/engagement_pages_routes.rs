@@ -231,6 +231,12 @@ fn role_json(id: u64, name: &str, position: i64) -> String {
     )
 }
 
+fn role_with(id: u64, name: &str, managed: bool, permissions: &str) -> String {
+    format!(
+        r#"{{"color":0,"colors":{{"primary_color":0}},"hoist":false,"id":"{id}","managed":{managed},"mentionable":false,"name":"{name}","permissions":"{permissions}","position":1,"flags":0}}"#
+    )
+}
+
 fn message_json(id: u64, channel: u64) -> String {
     format!(
         r#"{{"attachments":[],"author":{},"channel_id":"{channel}","content":"","edited_timestamp":null,"embeds":[],"id":"{id}","mention_everyone":false,"mention_roles":[],"mentions":[],"pinned":false,"timestamp":"2020-01-01T00:00:00.000000+00:00","tts":false,"type":0}}"#,
@@ -2877,6 +2883,452 @@ async fn the_counting_page_adds_and_removes_channels_and_enforces_the_free_cap(
     assert_eq!(added.status, StatusCode::SEE_OTHER);
     let listed = counting::settings::list(&pool, 7).await.unwrap();
     assert_eq!(listed.iter().map(|c| c.channel_id).collect::<Vec<_>>(), [21]);
+
+    app.pool.close().await;
+}
+
+const fn rules_fields<'a>(
+    consecutive: &'a str,
+    cooldown: &'a str,
+) -> [(&'a str, &'a str); 10] {
+    [
+        ("guild", "7"),
+        ("channel_id", "21"),
+        ("consecutive", consecutive),
+        ("cooldown", cooldown),
+        ("checkpoint", "50"),
+        ("talking", "true"),
+        ("ignore_bots", "false"),
+        ("math", "true"),
+        ("delete_wrong", "true"),
+        ("render_math", "true"),
+    ]
+}
+
+const fn mode_fields<'a>(
+    system: &'a str,
+    start: &'a str,
+    step: &'a str,
+) -> [(&'a str, &'a str); 6] {
+    [
+        ("guild", "7"),
+        ("channel_id", "21"),
+        ("system", system),
+        ("sequence", "step"),
+        ("start", start),
+        ("step", step),
+    ]
+}
+
+fn next_number(rows: &[counting::store::ChannelRow]) -> Option<i64> {
+    let row = rows.first()?;
+    counting::engine::expected(&row.state, row.rules)
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_counting_page_saves_channel_rules_and_refuses_out_of_range_values(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.mock_free_guild(7);
+    app.guild_directory(7);
+    app.seat_zayden(7).await.unwrap();
+    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+
+    let saved = app
+        .post_admin("/guild/7/counting/save-rules", &rules_fields("3", "30"))
+        .await
+        .unwrap();
+    assert_eq!(saved.status, StatusCode::SEE_OTHER);
+    let config = counting::settings::load(&pool, 21).await.unwrap().unwrap();
+    assert_eq!(config.consecutive, 3);
+    assert_eq!(config.cooldown_secs, 30);
+    assert_eq!(config.checkpoint_every, 50);
+    assert!(config.talking);
+    assert!(!config.ignore_bots);
+    assert!(config.math);
+    assert!(config.delete_wrong);
+    assert!(config.render_math);
+
+    let too_many = app
+        .post_admin("/guild/7/counting/save-rules", &rules_fields("11", "30"))
+        .await
+        .unwrap();
+    assert_eq!(too_many.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        too_many.html.contains("consecutive must be a whole number from 0 to 10"),
+        "{}",
+        too_many.html
+    );
+    let config = counting::settings::load(&pool, 21).await.unwrap().unwrap();
+    assert_eq!(config.consecutive, 3);
+
+    let not_a_number = app
+        .post_admin("/guild/7/counting/save-rules", &rules_fields("3", "abc"))
+        .await
+        .unwrap();
+    assert_eq!(not_a_number.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let mut extra = rules_fields("3", "30").to_vec();
+    extra.push(("x", "1"));
+    let extra =
+        app.post_admin("/guild/7/counting/save-rules", &extra).await.unwrap();
+    assert_eq!(extra.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_counting_page_changes_mode_and_sets_the_count(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.mock_free_guild(7);
+    app.guild_directory(7);
+    app.seat_zayden(7).await.unwrap();
+    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+
+    let mode = app
+        .post_admin(
+            "/guild/7/counting/save-mode",
+            &mode_fields("decimal", "10", "5"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mode.status, StatusCode::SEE_OTHER);
+    let rows = counting::store::guild_channels(&pool, 7).await.unwrap();
+    assert_eq!(rows[0].rules.sequence, counting::sequence::Sequence::Step {
+        start: 10,
+        step: 5
+    });
+
+    let count = app
+        .post_admin("/guild/7/counting/set-count", &[
+            ("guild", "7"),
+            ("channel_id", "21"),
+            ("value", "20"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(count.status, StatusCode::SEE_OTHER);
+    let rows = counting::store::guild_channels(&pool, 7).await.unwrap();
+    assert_eq!(next_number(&rows), Some(25));
+
+    let same = app
+        .post_admin(
+            "/guild/7/counting/save-mode",
+            &mode_fields("decimal", "10", "5"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(same.status, StatusCode::SEE_OTHER);
+    let rows = counting::store::guild_channels(&pool, 7).await.unwrap();
+    assert_eq!(next_number(&rows), Some(25));
+
+    let zero = app
+        .post_admin(
+            "/guild/7/counting/save-mode",
+            &mode_fields("decimal", "10", "0"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(zero.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(zero.html.contains("step can't be 0"), "{}", zero.html);
+
+    let off_sequence = app
+        .post_admin("/guild/7/counting/set-count", &[
+            ("guild", "7"),
+            ("channel_id", "21"),
+            ("value", "21"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(off_sequence.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        off_sequence.html.contains("isn't in this channel's sequence"),
+        "{}",
+        off_sequence.html
+    );
+
+    let roman = app
+        .post_admin("/guild/7/counting/save-mode", &mode_fields("roman", "-5", "1"))
+        .await
+        .unwrap();
+    assert_eq!(roman.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(roman.html.contains("that sequence can't be written"), "{}", roman.html);
+
+    let huge = app
+        .post_admin(
+            "/guild/7/counting/save-mode",
+            &mode_fields("decimal", "2000000000000", "1"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(huge.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let rows = counting::store::guild_channels(&pool, 7).await.unwrap();
+    assert_eq!(next_number(&rows), Some(25));
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_counting_page_sets_saves_cap_and_bypass_and_fail_roles(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.mock_free_guild(7);
+    app.guild_directory(7);
+    app.seat_zayden(7).await.unwrap();
+    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+
+    let cap = app
+        .post_admin("/guild/7/counting/save-cap", &[("guild", "7"), ("cap", "3")])
+        .await
+        .unwrap();
+    assert_eq!(cap.status, StatusCode::SEE_OTHER);
+    assert_eq!(counting::saves::guild(&pool, 7).await.unwrap().cap, 3);
+    let too_big = app
+        .post_admin("/guild/7/counting/save-cap", &[("guild", "7"), ("cap", "9")])
+        .await
+        .unwrap();
+    assert_eq!(too_big.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(counting::saves::guild(&pool, 7).await.unwrap().cap, 3);
+
+    let bypass = |role: &'static str| {
+        [("guild", "7"), ("channel_id", "21"), ("role_id", role)]
+    };
+    let added =
+        app.post_admin("/guild/7/counting/add-bypass", &bypass("30")).await.unwrap();
+    assert_eq!(added.status, StatusCode::SEE_OTHER);
+    let config = counting::settings::load(&pool, 21).await.unwrap().unwrap();
+    assert_eq!(config.bypass_role_ids, [30]);
+    let unknown = app
+        .post_admin("/guild/7/counting/add-bypass", &bypass("999"))
+        .await
+        .unwrap();
+    assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(unknown.html.contains("not on this server"), "{}", unknown.html);
+    let removed = app
+        .post_admin("/guild/7/counting/remove-bypass", &bypass("30"))
+        .await
+        .unwrap();
+    assert_eq!(removed.status, StatusCode::SEE_OTHER);
+    let config = counting::settings::load(&pool, 21).await.unwrap().unwrap();
+    assert_eq!(config.bypass_role_ids, Vec::<i64>::new());
+
+    let fail_role = |role: &'static str| {
+        [("guild", "7"), ("channel_id", "21"), ("role_id", role), ("minutes", "15")]
+    };
+    let refused = app
+        .post_admin("/guild/7/counting/save-fail-role", &fail_role("30"))
+        .await
+        .unwrap();
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        refused
+            .html
+            .contains("you need the Manage Roles permission to set a fail role"),
+        "{}",
+        refused.html
+    );
+
+    let set = app
+        .post("/guild/7/counting/save-fail-role", &fail_role("30"), Some(OPERATOR))
+        .await
+        .unwrap();
+    assert_eq!(set.status, StatusCode::SEE_OTHER);
+    let config = counting::settings::load(&pool, 21).await.unwrap().unwrap();
+    assert_eq!(config.fail_role_id, Some(30));
+    assert_eq!(config.fail_role_secs, 900);
+
+    let cleared = app
+        .post_admin("/guild/7/counting/save-fail-role", &fail_role(""))
+        .await
+        .unwrap();
+    assert_eq!(cleared.status, StatusCode::SEE_OTHER);
+    let config = counting::settings::load(&pool, 21).await.unwrap().unwrap();
+    assert_eq!(config.fail_role_id, None);
+    assert_eq!(config.fail_role_secs, 0);
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_counting_page_refuses_unsafe_fail_roles_and_foreign_channels(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.mock_free_guild(7);
+    app.guild_directory(7);
+    app.discord.get(
+        "/guilds/7/roles",
+        &list(&[
+            role_json(7, "@everyone", 0),
+            role_with(40, "Admin", false, "8"),
+            role_with(41, "Janitor", false, "8192"),
+            role_with(42, "Integration", true, "0"),
+        ]),
+    );
+    app.seat_zayden(7).await.unwrap();
+    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+
+    for role in ["40", "41", "42", "7"] {
+        let refused = app
+            .post(
+                "/guild/7/counting/save-fail-role",
+                &[
+                    ("guild", "7"),
+                    ("channel_id", "21"),
+                    ("role_id", role),
+                    ("minutes", "15"),
+                ],
+                Some(OPERATOR),
+            )
+            .await
+            .unwrap();
+        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY, "{role}");
+        assert!(
+            refused.html.contains("pick a plain role for the fail role"),
+            "{role}: {}",
+            refused.html
+        );
+        let config = counting::settings::load(&pool, 21).await.unwrap().unwrap();
+        assert_eq!(config.fail_role_id, None, "{role}");
+    }
+
+    counting::settings::add_channel(&pool, 8, 22, false).await.unwrap();
+    let before = counting::settings::list(&pool, 8).await.unwrap();
+    let foreign: [(&str, &[(&str, &str)]); 4] = [
+        ("save-rules", &[
+            ("consecutive", "4"),
+            ("cooldown", "30"),
+            ("checkpoint", "50"),
+            ("talking", "true"),
+            ("ignore_bots", "false"),
+            ("math", "true"),
+            ("delete_wrong", "true"),
+            ("render_math", "true"),
+        ]),
+        ("set-count", &[("value", "20")]),
+        ("add-bypass", &[("role_id", "30")]),
+        ("save-webhook", &[("enabled", "false")]),
+    ];
+    for (action, extra) in foreign {
+        let mut fields = vec![("guild", "7"), ("channel_id", "22")];
+        fields.extend_from_slice(extra);
+        let refused = app
+            .post_admin(&format!("/guild/7/counting/{action}"), &fields)
+            .await
+            .unwrap();
+        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY, "{action}");
+    }
+    assert_eq!(counting::settings::list(&pool, 8).await.unwrap(), before);
+
+    let mut mismatch = rules_fields("3", "30").to_vec();
+    mismatch[0] = ("guild", "8");
+    let mismatch =
+        app.post_admin("/guild/7/counting/save-rules", &mismatch).await.unwrap();
+    assert_eq!(mismatch.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_counting_page_shows_a_failure_only_on_its_channel(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.mock_free_guild(7);
+    app.guild_directory(7);
+    app.seat_zayden(7).await.unwrap();
+    counting::settings::add_channel(&pool, 7, 21, true).await.unwrap();
+    counting::settings::add_channel(&pool, 7, 20, true).await.unwrap();
+
+    let failed = app
+        .post_admin("/guild/7/counting/save-rules", &rules_fields("11", "30"))
+        .await
+        .unwrap();
+    assert_eq!(failed.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(failed.html.contains("counting-rules-21-summary"), "{}", failed.html);
+    assert!(!failed.html.contains("counting-rules-20-summary"), "{}", failed.html);
+
+    let mut unlisted = rules_fields("3", "30").to_vec();
+    unlisted[1] = ("channel_id", "23");
+    let unlisted =
+        app.post_admin("/guild/7/counting/save-rules", &unlisted).await.unwrap();
+    assert_eq!(unlisted.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        unlisted.html.contains("not on this server's list"),
+        "{}",
+        unlisted.html
+    );
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_counting_page_refuses_webhooks_without_pro(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.mock_free_guild(7);
+    app.guild_directory(7);
+    app.seat_zayden(7).await.unwrap();
+    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+
+    let on = app
+        .post_admin("/guild/7/counting/save-webhook", &[
+            ("guild", "7"),
+            ("channel_id", "21"),
+            ("enabled", "true"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(on.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(on.html.contains("webhook reposts need Zayden Pro"), "{}", on.html);
+
+    let off = app
+        .post_admin("/guild/7/counting/save-webhook", &[
+            ("guild", "7"),
+            ("channel_id", "21"),
+            ("enabled", "false"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(off.status, StatusCode::SEE_OTHER);
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_counting_page_lists_channel_settings_math_help_and_the_leaderboard(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.mock_free_guild(7);
+    app.guild_directory(7);
+    app.seat_zayden(7).await.unwrap();
+    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+
+    let html = app.page("/guild/7/counting").await.unwrap();
+    for text in ["Settings for", "Math input", "Leaderboard", "Save cap"] {
+        assert!(html.contains(text), "{text}: {html}");
+    }
 
     app.pool.close().await;
 }

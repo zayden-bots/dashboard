@@ -141,7 +141,18 @@ fn only_text_and_announcement_channels_are_game_channels() {
 
 #[test]
 fn action_names_are_distinct_path_segments() {
-    assert_eq!(counting_actions(), ["add-channel", "remove-channel"]);
+    assert_eq!(counting_actions(), [
+        "add-channel",
+        "remove-channel",
+        "save-rules",
+        "save-mode",
+        "set-count",
+        "save-fail-role",
+        "add-bypass",
+        "remove-bypass",
+        "save-webhook",
+        "save-cap",
+    ]);
     for names in [arcade_actions(), counting_actions(), discover_actions()] {
         assert_ne!(names.len(), 0);
         assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());

@@ -4,15 +4,24 @@ use topcoat::Result;
 use topcoat::context::Cx;
 use topcoat::view::{View, ViewExt, component, view};
 
-use super::{ADD_FORM, CHANNELS, CountingAction, PAGE, REMOVE_FORM, SAVES};
+use super::{
+    ADD_FORM,
+    CAP_FORM,
+    CHANNELS,
+    CountingAction,
+    PAGE,
+    REMOVE_FORM,
+    SAVES,
+};
 use crate::app::guild::guild_id::engagement::action::form_action;
 use crate::app::guild::guild_id::engagement::state::PageState;
 use crate::components::button::{ButtonSize, ButtonVariant, button_variants};
 use crate::components::confirm_dialog::confirm_dialog;
 use crate::components::data_table::{data_cell, data_row, data_table};
-use crate::components::field_row::{form_summary, select_row};
+use crate::components::field_row::{Range, form_summary, select_row, text_row};
 use crate::components::flash::flash;
 use crate::components::pickers::{Channel, channel_options};
+use crate::components::save_bar::save_bar;
 use crate::engagement::counting::CountingPage;
 use crate::engagement::games::CHANNELS_UNAVAILABLE;
 use crate::engagement::{TEXT_KINDS, channel_label, unconfigured_channels};
@@ -28,11 +37,18 @@ fn rules_summary(consecutive: u8, config: Option<&ChannelConfig>) -> String {
     config.map_or_else(
         || turns.clone(),
         |config| {
-            format!(
-                "{turns}, math {}, talking {}",
-                on_off(config.math),
-                on_off(config.talking)
-            )
+            let mut parts = vec![
+                turns.clone(),
+                format!("math {}", on_off(config.math)),
+                format!("talking {}", on_off(config.talking)),
+            ];
+            if config.cooldown_secs > 0 {
+                parts.push(format!("cooldown {}s", config.cooldown_secs));
+            }
+            if config.checkpoint_every > 0 {
+                parts.push(format!("checkpoint every {}", config.checkpoint_every));
+            }
+            parts.join(", ")
         },
     )
 }
@@ -82,7 +98,15 @@ pub(super) async fn channels_section(
             } else {
                 data_table(
                     caption: "Counting channels",
-                    columns: &["Channel", "Next", "Mode", "Best", "Fails", "Rules", "Action"],
+                    columns: &[
+                        "Channel",
+                        "Next",
+                        "Mode",
+                        "Best",
+                        "Fails",
+                        "Rules",
+                        "Action",
+                    ],
                     #[key(row.channel_id)]
                     for row in &page.rows {
                         counting_row(
@@ -95,7 +119,7 @@ pub(super) async fn channels_section(
                             mode: format!(
                                 "{} · {}",
                                 row.system.label(),
-                                row.rules.sequence.describe()
+                                row.rules.sequence.describe(),
                             ),
                             best: row.state.best.to_string(),
                             fails: row.state.fails.to_string(),
@@ -194,10 +218,14 @@ async fn counting_row(
 #[component]
 pub(super) async fn saves_section(
     cx: &Cx,
+    guild_id: &str,
     page: &CountingPage,
+    state: &PageState,
 ) -> Result<impl View> {
     let held =
         format!("{} of {}", format_saves(page.saves.quarters), page.saves.cap);
+    let sent = state.sent(CAP_FORM);
+    let stored_cap = page.saves.cap.to_string();
 
     Ok(view! {
         <section
@@ -206,14 +234,36 @@ pub(super) async fn saves_section(
             aria-labelledby="counting-saves-title"
         >
             <h2 class="label" id="counting-saves-title">"Saves"</h2>
+            flash(notice: state.notice_for(SAVES))
             <dl class="flex flex-wrap gap-6">
                 <div>
                     <dt class="label">"Server saves"</dt>
                     <dd>(held.as_str())</dd>
                 </div>
             </dl>
+            <form
+                method="post"
+                action=(form_action(guild_id, PAGE, CountingAction::SaveCap))
+                data-pending=""
+                data-dirty-guard=""
+            >
+                if let Some(message) = sent.summary() {
+                    form_summary(form: CAP_FORM, message: message)
+                }
+                <input type="hidden" name="guild" value=(guild_id)>
+                text_row(
+                    form: CAP_FORM,
+                    name: "cap",
+                    label: "Save cap",
+                    value: sent.value("cap", &stored_cap),
+                    range: Some(Range { min: 1, max: Some(5) }),
+                    required: true,
+                    error: sent.error("cap")
+                )
+                save_bar()
+            </form>
             <p class="field-hint">
-                "Members earn a quarter save on their first count each day and can donate whole saves with /counting saves donate. Server admins set the cap (1-5) with /counting-config saves-cap."
+                "Members earn a quarter save on their first count each day and can donate whole saves with /counting saves donate. The cap is 1 to 5 saves."
             </p>
         </section>
     }

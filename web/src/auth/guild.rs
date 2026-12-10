@@ -36,6 +36,7 @@ pub struct GuildAdminContext {
     pub guild_id: i64,
     pub access_token: String,
     pub access: GuildAccess,
+    pub may_assign_roles: bool,
 }
 
 impl fmt::Debug for GuildAdminContext {
@@ -129,14 +130,16 @@ pub async fn guild_admin_for(
 
     let all_guilds = lookup_user_guilds(guilds_cache, identity).await?;
 
-    let is_member_admin =
-        find_user_guild(&all_guilds, guild_id_u64).is_some_and(manages_guild);
-
-    if is_member_admin {
+    if let Some(member_guild) = find_user_guild(&all_guilds, guild_id_u64)
+        .filter(|found| manages_guild(found))
+    {
         return Ok(GuildAdminContext {
             guild_id,
             access_token: identity.access_token.clone(),
             access: GuildAccess::Member,
+            may_assign_roles: member_guild
+                .permissions
+                .intersects(Permissions::ADMINISTRATOR | Permissions::MANAGE_ROLES),
         });
     }
 
@@ -152,6 +155,7 @@ pub async fn guild_admin_for(
         guild_id,
         access_token: identity.access_token.clone(),
         access: GuildAccess::Operator,
+        may_assign_roles: true,
     })
 }
 

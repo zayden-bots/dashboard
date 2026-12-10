@@ -1,3 +1,5 @@
+mod channel;
+mod extras;
 mod settings;
 
 use topcoat::Result;
@@ -10,6 +12,8 @@ use topcoat::runtime::{PrefetchMode, link_attrs};
 use topcoat::view::{View, ViewExt, component, view};
 use zayden_app::applications::Slot;
 
+use self::channel::channel_panel;
+use self::extras::{help_section, leaders_section};
 use self::settings::{channels_section, saves_section};
 use super::COUNTING_TITLE;
 use super::action::{FormAction, page_href, path_segment};
@@ -22,9 +26,24 @@ use crate::components::field_row::form_summary;
 use crate::components::flash::flash;
 use crate::engagement::EngagementError;
 use crate::engagement::counting::{
+    BypassForm,
+    CapForm,
+    CountForm,
+    FailRoleForm,
+    ModeForm,
+    RulesForm,
+    WebhookForm,
+    add_counting_bypass,
     add_counting_channel,
     load_counting_page,
+    remove_counting_bypass,
     remove_counting_channel,
+    save_counting_cap,
+    save_counting_fail_role,
+    save_counting_mode,
+    save_counting_rules,
+    save_counting_webhook,
+    set_counting_count,
 };
 use crate::engagement::games::ChannelForm;
 use crate::guild::seat::overview_href;
@@ -37,24 +56,76 @@ const TITLE: &str = "Counting";
 const CHANNELS: &str = "counting-channels";
 const SAVES: &str = "counting-saves";
 
+const LEADERS: &str = "counting-leaders";
+const HELP: &str = "counting-math";
+
 const ADD_FORM: &str = "counting-add";
 const REMOVE_FORM: &str = "counting-remove";
+const RULES_FORM: &str = "counting-rules";
+const MODE_FORM: &str = "counting-mode";
+const COUNT_FORM: &str = "counting-count";
+const FAIL_ROLE_FORM: &str = "counting-fail-role";
+const BYPASS_ADD_FORM: &str = "counting-bypass-add";
+const BYPASS_REMOVE_FORM: &str = "counting-bypass-remove";
+const WEBHOOK_FORM: &str = "counting-webhook";
+const CAP_FORM: &str = "counting-cap";
+
+const CHANNEL_FORMS: &[&str] = &[
+    RULES_FORM,
+    MODE_FORM,
+    COUNT_FORM,
+    FAIL_ROLE_FORM,
+    BYPASS_ADD_FORM,
+    BYPASS_REMOVE_FORM,
+    WEBHOOK_FORM,
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CountingAction {
     AddChannel,
     RemoveChannel,
+    SaveRules,
+    SaveMode,
+    SetCount,
+    SaveFailRole,
+    AddBypass,
+    RemoveBypass,
+    SaveWebhook,
+    SaveCap,
 }
 
 impl FormAction for CountingAction {
-    const ALL: &'static [Self] = &[Self::AddChannel, Self::RemoveChannel];
+    const ALL: &'static [Self] = &[
+        Self::AddChannel,
+        Self::RemoveChannel,
+        Self::SaveRules,
+        Self::SaveMode,
+        Self::SetCount,
+        Self::SaveFailRole,
+        Self::AddBypass,
+        Self::RemoveBypass,
+        Self::SaveWebhook,
+        Self::SaveCap,
+    ];
 
     fn name(self) -> &'static str {
         match self {
             Self::AddChannel => "add-channel",
             Self::RemoveChannel => "remove-channel",
+            Self::SaveRules => "save-rules",
+            Self::SaveMode => "save-mode",
+            Self::SetCount => "set-count",
+            Self::SaveFailRole => "save-fail-role",
+            Self::AddBypass => "add-bypass",
+            Self::RemoveBypass => "remove-bypass",
+            Self::SaveWebhook => "save-webhook",
+            Self::SaveCap => "save-cap",
         }
     }
+}
+
+fn channel_section(channel_id: i64) -> String {
+    format!("counting-channel-{channel_id}")
 }
 
 impl CountingAction {
@@ -62,12 +133,32 @@ impl CountingAction {
         match self {
             Self::AddChannel => ADD_FORM,
             Self::RemoveChannel => REMOVE_FORM,
+            Self::SaveRules => RULES_FORM,
+            Self::SaveMode => MODE_FORM,
+            Self::SetCount => COUNT_FORM,
+            Self::SaveFailRole => FAIL_ROLE_FORM,
+            Self::AddBypass => BYPASS_ADD_FORM,
+            Self::RemoveBypass => BYPASS_REMOVE_FORM,
+            Self::SaveWebhook => WEBHOOK_FORM,
+            Self::SaveCap => CAP_FORM,
         }
     }
 
-    const fn section(self) -> &'static str {
+    fn section(self, pairs: &[(String, String)]) -> String {
         match self {
-            Self::AddChannel | Self::RemoveChannel => CHANNELS,
+            Self::AddChannel | Self::RemoveChannel => CHANNELS.to_owned(),
+            Self::SaveCap => SAVES.to_owned(),
+            Self::SaveRules
+            | Self::SaveMode
+            | Self::SetCount
+            | Self::SaveFailRole
+            | Self::AddBypass
+            | Self::RemoveBypass
+            | Self::SaveWebhook => pairs
+                .iter()
+                .find(|(name, _)| name == "channel_id")
+                .and_then(|(_, id)| id.trim().parse::<i64>().ok())
+                .map_or_else(|| CHANNELS.to_owned(), channel_section),
         }
     }
 
@@ -75,6 +166,14 @@ impl CountingAction {
         match self {
             Self::AddChannel => "Counting channel added.",
             Self::RemoveChannel => "Counting channel removed.",
+            Self::SaveRules => "Rules saved.",
+            Self::SaveMode => "Mode saved.",
+            Self::SetCount => "Count set.",
+            Self::SaveFailRole => "Fail role saved.",
+            Self::AddBypass => "Bypass role added.",
+            Self::RemoveBypass => "Bypass role removed.",
+            Self::SaveWebhook => "Webhook setting saved.",
+            Self::SaveCap => "Save cap saved.",
         }
     }
 }
@@ -107,10 +206,11 @@ pub(super) async fn submit(
     let page = page_href(guild_id, PAGE);
 
     let values = pairs.clone();
+    let section = action.section(&pairs);
     let result = save(cx, action, guild_id, pairs).await;
     let failure = settle(cx, action.form(), values, result, &Done {
         page: page.clone(),
-        section: Some(action.section()),
+        section: Some(section.as_str()),
         message: action.done(),
     })?;
     Err::<(), _>(rerender(cx, &page, failure))?;
@@ -134,6 +234,46 @@ async fn save(
             form.ensure_path_guild(guild_id)?;
             remove_counting_channel(cx, &form).await
         },
+        CountingAction::SaveRules => {
+            let form = RulesForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            save_counting_rules(cx, &form).await
+        },
+        CountingAction::SaveMode => {
+            let form = ModeForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            save_counting_mode(cx, &form).await
+        },
+        CountingAction::SetCount => {
+            let form = CountForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            set_counting_count(cx, &form).await
+        },
+        CountingAction::SaveFailRole => {
+            let form = FailRoleForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            save_counting_fail_role(cx, &form).await
+        },
+        CountingAction::AddBypass => {
+            let form = BypassForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            add_counting_bypass(cx, &form).await
+        },
+        CountingAction::RemoveBypass => {
+            let form = BypassForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            remove_counting_bypass(cx, &form).await
+        },
+        CountingAction::SaveWebhook => {
+            let form = WebhookForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            save_counting_webhook(cx, &form).await
+        },
+        CountingAction::SaveCap => {
+            let form = CapForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            save_counting_cap(cx, &form).await
+        },
     }
 }
 
@@ -155,7 +295,7 @@ async fn counting_page(
             page_header(
                 guild_id: guild_id,
                 title: TITLE,
-                "Counting channels climb one number at a time. Members can count with sums like 2 x 3, earn saves, and see stats with /counting. Rules and fail roles are set with /counting-config."
+                "Counting channels climb one number at a time. Members can count with sums like 2 x 3 or fractions like 7/2 + 1/2, earn saves, and see stats with /counting."
             )
             <p class="field-hint">
                 "Turn the Counting module on or off on the "
@@ -183,8 +323,25 @@ async fn counting_page(
                 }
                 Ok(page) => {
                     if page.present {
+                        let known: Vec<i64> =
+                            page.configs.iter().map(|c| c.channel_id).collect();
+                        let orphan = state.failed_outside(CHANNEL_FORMS, &known);
+                        if orphan && let Some(failure) = state.any_failure() {
+                            form_summary(form: "page", message: failure)
+                        }
                         channels_section(guild_id: guild_id, page: &page, state: state)
-                        saves_section(page: &page)
+                        #[key(config.channel_id)]
+                        for config in &page.configs {
+                            channel_panel(
+                                guild_id: guild_id,
+                                page: &page,
+                                config: config,
+                                state: state
+                            )
+                        }
+                        saves_section(guild_id: guild_id, page: &page, state: state)
+                        leaders_section(page: &page)
+                        help_section()
                     } else {
                         if let Some(failure) = state.any_failure() {
                             form_summary(form: "page", message: failure)

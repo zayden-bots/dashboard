@@ -90,6 +90,44 @@ pub enum EngagementError {
     PieRate,
     #[error("the chess hour must be a whole number from 0 to 23 (UTC)")]
     ChessHour,
+    #[error("consecutive must be a whole number from 0 to 10")]
+    CountingConsecutive,
+    #[error("cooldown must be a whole number of seconds from 0 to 86400")]
+    CountingCooldown,
+    #[error("checkpoints must be every 0 to 1000000 counts")]
+    CountingCheckpoint,
+    #[error("{0} must be a whole number from -1000000000000 to 1000000000000")]
+    CountingNumber(&'static str),
+    #[error("step can't be 0")]
+    CountingStep,
+    #[error("that sequence can't be written in this channel's number system")]
+    CountingModeUnrepresentable,
+    #[error("that number isn't in this channel's sequence")]
+    CountingNotInSequence,
+    #[error("that number is too large to set for this sequence")]
+    CountingTooLarge,
+    #[error("that number can't be written in this channel's number system")]
+    CountingValueUnrepresentable,
+    #[error("fail role duration must be a whole number of minutes from 0 to 43200")]
+    CountingFailRoleMinutes,
+    #[error("you need the Manage Roles permission to set a fail role")]
+    CountingNeedManageRoles,
+    #[error(
+        "pick a plain role for the fail role: not @everyone, not a bot or integration role, and without moderation or admin permissions"
+    )]
+    CountingUnsafeRole,
+    #[error("that role is not on this server")]
+    CountingUnknownRole,
+    #[error("a channel can have at most 25 bypass roles")]
+    CountingBypassFull,
+    #[error("webhook reposts need Zayden Pro")]
+    CountingWebhookPro,
+    #[error("Zayden needs the Manage Webhooks permission in that channel")]
+    CountingWebhookPermission,
+    #[error("couldn't create a webhook in that channel; it may already have 15")]
+    CountingWebhookFailed,
+    #[error("the server save cap must be from 1 to 5")]
+    CountingSavesCap,
 }
 
 impl EngagementError {
@@ -125,7 +163,25 @@ impl EngagementError {
             | Self::CountingChannelsFree
             | Self::CountingChannelsFull
             | Self::PieRate
-            | Self::ChessHour => false,
+            | Self::ChessHour
+            | Self::CountingConsecutive
+            | Self::CountingCooldown
+            | Self::CountingCheckpoint
+            | Self::CountingNumber(_)
+            | Self::CountingStep
+            | Self::CountingModeUnrepresentable
+            | Self::CountingNotInSequence
+            | Self::CountingTooLarge
+            | Self::CountingValueUnrepresentable
+            | Self::CountingFailRoleMinutes
+            | Self::CountingNeedManageRoles
+            | Self::CountingUnsafeRole
+            | Self::CountingUnknownRole
+            | Self::CountingBypassFull
+            | Self::CountingWebhookPro
+            | Self::CountingWebhookPermission
+            | Self::CountingWebhookFailed
+            | Self::CountingSavesCap => false,
         }
     }
 

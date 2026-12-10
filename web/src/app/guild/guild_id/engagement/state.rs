@@ -46,6 +46,19 @@ impl PageState {
         Sent(self.failure.as_ref().filter(|failure| failure.form == form))
     }
 
+    pub(super) fn sent_for_channel(&self, form: &str, channel_id: i64) -> Sent<'_> {
+        Sent(self.failure.as_ref().filter(|failure| {
+            failure.form == form && failure.channel_id() == Some(channel_id)
+        }))
+    }
+
+    pub(super) fn failed_outside(&self, forms: &[&str], known: &[i64]) -> bool {
+        self.failure.as_ref().is_some_and(|failure| {
+            forms.contains(&failure.form)
+                && failure.channel_id().is_none_or(|id| !known.contains(&id))
+        })
+    }
+
     pub(super) fn any_failure(&self) -> Option<&str> {
         self.failure.as_ref().map(|failure| failure.message.as_str())
     }
@@ -72,6 +85,13 @@ impl Failure {
         };
         Self { form, values, message, field: field_of(error).map(str::to_owned) }
     }
+
+    fn channel_id(&self) -> Option<i64> {
+        self.values
+            .iter()
+            .find(|(key, _)| key == "channel_id")
+            .and_then(|(_, value)| value.trim().parse().ok())
+    }
 }
 
 const DENIED: &str = "you need Manage Server in this server to change this";
@@ -80,7 +100,8 @@ fn field_of(error: &EngagementError) -> Option<&str> {
     match error {
         EngagementError::UnknownField(name)
         | EngagementError::DuplicateField(name) => Some(name.as_str()),
-        EngagementError::MissingField(name) => Some(*name),
+        EngagementError::MissingField(name)
+        | EngagementError::CountingNumber(name) => Some(*name),
         EngagementError::Invalid("channel id")
         | EngagementError::ChannelAlreadyListed
         | EngagementError::ChannelListFull(_)
@@ -91,6 +112,23 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         | EngagementError::CountingChannelsFree
         | EngagementError::CountingChannelsFull => Some("channel_id"),
         EngagementError::PieRate => Some("rate"),
+        EngagementError::CountingConsecutive => Some("consecutive"),
+        EngagementError::CountingCooldown => Some("cooldown"),
+        EngagementError::CountingCheckpoint => Some("checkpoint"),
+        EngagementError::CountingStep => Some("step"),
+        EngagementError::CountingModeUnrepresentable => Some("sequence"),
+        EngagementError::CountingNotInSequence
+        | EngagementError::CountingTooLarge
+        | EngagementError::CountingValueUnrepresentable => Some("value"),
+        EngagementError::CountingFailRoleMinutes => Some("minutes"),
+        EngagementError::CountingNeedManageRoles
+        | EngagementError::CountingUnsafeRole
+        | EngagementError::CountingUnknownRole
+        | EngagementError::CountingBypassFull => Some("role_id"),
+        EngagementError::CountingWebhookPro
+        | EngagementError::CountingWebhookPermission
+        | EngagementError::CountingWebhookFailed => Some("enabled"),
+        EngagementError::CountingSavesCap => Some("cap"),
         EngagementError::EmojiAlreadyMapped => Some("emoji"),
         EngagementError::CooldownBelowFloor { label, .. } => {
             Some(if *label == "per-member" {

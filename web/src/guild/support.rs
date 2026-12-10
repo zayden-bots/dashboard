@@ -235,7 +235,7 @@ pub async fn list_helper_links(
     fetch_helper_links(pool, discord, &http, guild_id).await
 }
 
-async fn display_name(
+pub(crate) async fn display_name(
     discord: &DiscordState,
     http: &Client,
     guild_id: u64,
