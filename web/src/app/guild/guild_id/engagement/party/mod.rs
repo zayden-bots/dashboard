@@ -1,8 +1,10 @@
 mod deck;
 mod settings;
+mod trivia;
 
 use std::str::FromStr;
 
+use party::trivia::Period;
 use party::{PromptKind, Rating};
 use topcoat::Result;
 use topcoat::context::Cx;
@@ -16,6 +18,7 @@ use zayden_app::applications::Slot;
 
 use self::deck::deck_section;
 use self::settings::{kinds_section, qotd_section};
+use self::trivia::{tiers_section, trivia_board_section, trivia_settings_section};
 use super::PARTY_TITLE;
 use super::action::{FormAction, not_saved, page_href, path_segment};
 use super::fields::{load_error, load_problem};
@@ -47,6 +50,15 @@ use crate::engagement::party::{
     set_prompt_hidden,
     slot_rating,
 };
+use crate::engagement::trivia::{
+    TierForm,
+    TierRefForm,
+    TriviaForm,
+    add_tier,
+    load_trivia_page,
+    remove_tier,
+    save_trivia,
+};
 use crate::guild::seat::overview_href;
 
 path_param!(action);
@@ -56,11 +68,15 @@ const TITLE: &str = "Party games";
 
 const KINDS: &str = "party-kinds";
 const QOTD: &str = "party-qotd";
+const TRIVIA: &str = "party-trivia";
 const DECK: &str = "party-deck";
 
 const KINDS_FORM: &str = "party-kinds";
 const QOTD_FORM: &str = "party-qotd";
 const QOTD_OFF_FORM: &str = "party-qotd-off";
+const TRIVIA_FORM: &str = "party-trivia";
+const TIER_FORM: &str = "party-tier";
+const TIER_ROW_FORM: &str = "party-tier-row";
 const ADD_FORM: &str = "party-add";
 const EDIT_FORM: &str = "party-edit";
 const ROW_FORM: &str = "party-row";
@@ -70,6 +86,9 @@ enum PartyAction {
     Kinds,
     Qotd,
     QotdOff,
+    Trivia,
+    AddTier,
+    RemoveTier,
     Add,
     Edit,
     Replace,
@@ -84,6 +103,9 @@ impl FormAction for PartyAction {
         Self::Kinds,
         Self::Qotd,
         Self::QotdOff,
+        Self::Trivia,
+        Self::AddTier,
+        Self::RemoveTier,
         Self::Add,
         Self::Edit,
         Self::Replace,
@@ -98,6 +120,9 @@ impl FormAction for PartyAction {
             Self::Kinds => "save-kinds",
             Self::Qotd => "save-qotd",
             Self::QotdOff => "qotd-off",
+            Self::Trivia => "save-trivia",
+            Self::AddTier => "add-tier",
+            Self::RemoveTier => "remove-tier",
             Self::Add => "add-prompt",
             Self::Edit => "edit-prompt",
             Self::Replace => "replace-prompt",
@@ -115,6 +140,9 @@ impl PartyAction {
             Self::Kinds => KINDS_FORM,
             Self::Qotd => QOTD_FORM,
             Self::QotdOff => QOTD_OFF_FORM,
+            Self::Trivia => TRIVIA_FORM,
+            Self::AddTier => TIER_FORM,
+            Self::RemoveTier => TIER_ROW_FORM,
             Self::Add => ADD_FORM,
             Self::Edit | Self::Replace => EDIT_FORM,
             Self::Hide | Self::Unhide | Self::Deactivate | Self::Reactivate => {
@@ -127,6 +155,7 @@ impl PartyAction {
         match self {
             Self::Kinds => KINDS,
             Self::Qotd | Self::QotdOff => QOTD,
+            Self::Trivia | Self::AddTier | Self::RemoveTier => TRIVIA,
             Self::Add
             | Self::Edit
             | Self::Replace
@@ -142,6 +171,9 @@ impl PartyAction {
             Self::Kinds => "Game types saved.",
             Self::Qotd => "Question of the day saved.",
             Self::QotdOff => "Question of the day turned off.",
+            Self::Trivia => "Trivia settings saved.",
+            Self::AddTier => "Tier saved.",
+            Self::RemoveTier => "Tier removed.",
             Self::Add => {
                 "Prompt added. It's live in this server and queued for review."
             },
@@ -196,7 +228,14 @@ fn parsed_view(pairs: &[(String, String)], with_edit: bool) -> Option<PartyView>
         None
     };
 
-    Some(PartyView { bot, kind, page: 1, edit })
+    Some(PartyView {
+        bot,
+        kind,
+        page: 1,
+        edit,
+        trivia_period: Period::All,
+        trivia_page: 0,
+    })
 }
 
 #[page(with(Metadata::new().title(PARTY_TITLE)))]
@@ -270,6 +309,21 @@ async fn save(
             let form = SeatForm::from_pairs(pairs)?;
             form.ensure_path_guild(guild_id)?;
             qotd_off(cx, &form).await
+        },
+        PartyAction::Trivia => {
+            let form = TriviaForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            save_trivia(cx, &form).await
+        },
+        PartyAction::AddTier => {
+            let form = TierForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            add_tier(cx, &form).await
+        },
+        PartyAction::RemoveTier => {
+            let form = TierRefForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            remove_tier(cx, &form).await
         },
         PartyAction::Add => {
             let form = PromptForm::from_pairs(pairs)?;
@@ -379,9 +433,19 @@ async fn party_body(
     state: &PageState,
 ) -> Result<impl View> {
     let invite = format!("/invite?guild={}", path_segment(guild_id));
+    let trivia = if page.current.is_some() {
+        Some(match load_trivia_page(cx, guild_id, &party_view).await {
+            Ok(trivia) => Ok(trivia),
+            Err(error) => Err(error.redirect_unauthenticated()?),
+        })
+    } else {
+        None
+    };
 
     Ok(view! {
-        if let (Some(current), Some(deck)) = (&page.current, &page.deck) {
+        if let (Some(current), Some(deck), Some(trivia)) =
+            (&page.current, &page.deck, trivia)
+        {
             seat_tabs(
                 guild_id: guild_id,
                 party_view: party_view,
@@ -395,6 +459,39 @@ async fn party_body(
                 state: state
             )
             qotd_section(guild_id: guild_id, current: current, page: page, state: state)
+            match trivia {
+                Err(error) => {
+                    let (message, actions) = load_problem(
+                        guild_id,
+                        &page_href(guild_id, PAGE),
+                        &error,
+                    );
+                    load_error(
+                        title: "Couldn't load trivia",
+                        message: &message,
+                        actions: &actions
+                    )
+                }
+                Ok(trivia) => {
+                    trivia_settings_section(
+                        guild_id: guild_id,
+                        current: current,
+                        trivia: &trivia,
+                        state: state
+                    )
+                    tiers_section(
+                        guild_id: guild_id,
+                        current: current,
+                        trivia: &trivia,
+                        state: state
+                    )
+                    trivia_board_section(
+                        guild_id: guild_id,
+                        party_view: party_view,
+                        trivia: &trivia
+                    )
+                }
+            }
             deck_section(
                 guild_id: guild_id,
                 current: current,
@@ -435,6 +532,8 @@ async fn seat_tabs(
                         kind: party_view.kind,
                         page: 1,
                         edit: None,
+                        trivia_period: Period::All,
+                        trivia_page: 0,
                     }.href(&segment);
                     let label = format!(
                         "{} \u{b7} {}",

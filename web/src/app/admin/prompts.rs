@@ -307,18 +307,22 @@ async fn queue_body(cx: &Cx, queue: &PromptQueue) -> Result<impl View> {
                             table_cell((item.prompt.rating.as_str()))
                             table_cell(
                                 <p class="m-0">(item.prompt.body.as_str())</p>
-                                if let Some(trivia) = &item.prompt.trivia {
-                                    <ol class="m-0 pl-5">
+                                match &item.prompt.trivia {
+                                    Some(party::Trivia::Choice { choices, answer }) => <ol class="m-0 pl-5">
                                         #[key(index)]
-                                        for (index, choice) in trivia.choices.iter().enumerate() {
+                                        for (index, choice) in choices.iter().enumerate() {
                                             <li>
                                                 (choice.as_str())
-                                                if index == trivia.answer {
+                                                if index == *answer {
                                                     " ✓"
                                                 }
                                             </li>
                                         }
-                                    </ol>
+                                    </ol>,
+                                    Some(party::Trivia::Open { accepted }) => <p class="m-0">
+                                        (format!("Open-ended \u{b7} accepts: {}", accepted.join(" / ")))
+                                    </p>,
+                                    None => "",
                                 }
                                 if let Some(replaced) = item.replaces_id {
                                     <p class="field-hint">

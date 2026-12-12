@@ -1,5 +1,6 @@
-use party::PromptKind;
 use party::deck::{DeckEntry, Review, Source};
+use party::trivia::Period;
+use party::{PromptKind, Trivia};
 use topcoat::Result;
 use topcoat::context::Cx;
 use topcoat::runtime::{PrefetchMode, link_attrs};
@@ -25,6 +26,7 @@ use crate::components::pagination::{
     pagination_next,
     pagination_previous,
 };
+use crate::components::radio_group::{radio_group, radio_group_item};
 use crate::components::save_bar::save_bar;
 use crate::components::select::select;
 use crate::engagement::party::{DeckPage, PartySeat, PartyView};
@@ -127,11 +129,23 @@ async fn prompt_editor(
         .and_then(|entry| entry.prompt.trivia.as_ref())
         .filter(|_| deck.kind == PromptKind::Trivia);
     let stored_body = editing.map_or_default(|entry| entry.prompt.body.as_str());
-    let stored_choices = editing
-        .and_then(|entry| entry.prompt.trivia.as_ref())
-        .map_or_default(|trivia| trivia.choices.as_slice());
-    let stored_answer =
-        trivia.map_or_default(|trivia| (trivia.answer + 1).to_string());
+    let stored_choices: &[String] = match trivia {
+        Some(Trivia::Choice { choices, .. }) => choices.as_slice(),
+        _ => &[],
+    };
+    let stored_answer = match trivia {
+        Some(Trivia::Choice { answer, .. }) => (answer + 1).to_string(),
+        _ => String::new(),
+    };
+    let stored_accepted = match trivia {
+        Some(Trivia::Open { accepted }) => accepted.join("\n"),
+        _ => String::new(),
+    };
+    let stored_format = match trivia {
+        Some(Trivia::Open { .. }) => "open",
+        _ => "choice",
+    };
+    let formats = [("choice", "Multiple choice"), ("open", "Open-ended")];
     let body_help = (deck.kind == PromptKind::Wyr)
         .then_some("Write both options separated by ` || `.");
     let is_trivia = deck.kind == PromptKind::Trivia;
@@ -141,6 +155,7 @@ async fn prompt_editor(
         kind: deck.kind,
         page: deck.page,
         edit: None,
+        ..party_view
     }
     .href(&segment);
 
@@ -181,6 +196,29 @@ async fn prompt_editor(
                     error: sent.error("body")
                 )
                 if is_trivia {
+                    <div class="field-row">
+                        <span class="field-label" id="party-format-label">
+                            "Format"
+                        </span>
+                        radio_group(
+                            attrs: attributes! { aria-labelledby="party-format-label" },
+                            #[key(value)]
+                            for (value, text) in &formats {
+                                let id = format!("party-format-{value}");
+                                <div class="flex items-center gap-2">
+                                    radio_group_item(
+                                        attrs: attributes! {
+                                            id=(id.as_str())
+                                            name="format"
+                                            value=(*value)
+                                            checked=(*value == sent.value("format", stored_format))
+                                        }
+                                    )
+                                    <label for=(id.as_str())>(*text)</label>
+                                </div>
+                            }
+                        )
+                    </div>
                     #[key(slot)]
                     for slot in &slots {
                         let name = format!("choice_{slot}");
@@ -205,6 +243,14 @@ async fn prompt_editor(
                         value: sent.value("answer", &stored_answer),
                         range: Some(Range { min: 1, max: Some(4) }),
                         error: sent.error("answer")
+                    )
+                    textarea_row(
+                        form: form,
+                        name: "accepted",
+                        label: "Accepted answers (one per line)",
+                        value: sent.value("accepted", &stored_accepted),
+                        rows: 4,
+                        error: sent.error("accepted")
                     )
                 }
                 save_bar(notice: state.notice_for(DECK))
@@ -231,18 +277,22 @@ async fn prompt_editor(
 async fn prompt_text(cx: &Cx, entry: &DeckEntry) -> Result<impl View> {
     Ok(view! {
         <p class="m-0">(entry.prompt.body.as_str())</p>
-        if let Some(trivia) = &entry.prompt.trivia {
-            <ol class="m-0 pl-5">
+        match &entry.prompt.trivia {
+            Some(Trivia::Choice { choices, answer }) => <ol class="m-0 pl-5">
                 #[key(index)]
-                for (index, choice) in trivia.choices.iter().enumerate() {
+                for (index, choice) in choices.iter().enumerate() {
                     <li>
                         (choice.as_str())
-                        if index == trivia.answer {
+                        if index == *answer {
                             " ✓"
                         }
                     </li>
                 }
-            </ol>
+            </ol>,
+            Some(Trivia::Open { accepted }) => <p class="m-0">
+                (format!("Open-ended \u{b7} accepts: {}", accepted.join(" / ")))
+            </p>,
+            None => "",
         }
     })
 }
@@ -290,6 +340,8 @@ async fn guild_table(
                         kind: deck.kind,
                         page: deck.page,
                         edit: Some(entry.prompt.id),
+                        trivia_period: Period::All,
+                        trivia_page: 0,
                     }.href(&segment);
                     guild_row(
                         guild_id: guild_id,
@@ -420,6 +472,8 @@ async fn shared_table(
                         kind: deck.kind,
                         page: deck.page,
                         edit: Some(entry.prompt.id),
+                        trivia_period: Period::All,
+                        trivia_page: 0,
                     }.href(&segment);
                     shared_row(
                         guild_id: guild_id,
@@ -514,8 +568,15 @@ async fn deck_pager(
 ) -> Result<impl View> {
     let segment = path_segment(guild_id);
     let at = |page: usize| {
-        PartyView { bot: current.slot, kind: deck.kind, page, edit: None }
-            .href(&segment)
+        PartyView {
+            bot: current.slot,
+            kind: deck.kind,
+            page,
+            edit: None,
+            trivia_period: Period::All,
+            trivia_page: 0,
+        }
+        .href(&segment)
     };
     let previous = (deck.page > 1).then(|| at(deck.page - 1));
     let next = deck.has_next.then(|| at(deck.page.saturating_add(1)));

@@ -4,13 +4,7 @@ use counting::CountingError;
 use counting::leaderboard::{self, Board, Period, Scope};
 use counting::saves::{self, GuildSaves};
 use counting::sequence::Sequence;
-use counting::settings::{
-    self,
-    Added,
-    ChannelConfig,
-    RulesPatch,
-    UNSAFE_ROLE_PERMISSIONS,
-};
+use counting::settings::{self, Added, ChannelConfig, RulesPatch};
 use counting::store::{self, ChannelRow};
 use counting::system::NumberSystem;
 use topcoat::context::Cx;
@@ -18,6 +12,7 @@ use twilight_http::error::ErrorType;
 use twilight_http::request::AuditLogReason;
 use twilight_model::guild::Role;
 use twilight_model::id::Id;
+use zayden_core::ELEVATED_PERMISSIONS;
 
 use super::error::{EngagementError, server_err};
 use super::form::form_args;
@@ -428,7 +423,7 @@ pub async fn set_counting_count(
     Ok(())
 }
 
-async fn find_role(
+pub(super) async fn find_role(
     cx: &Cx,
     guild_id: i64,
     role: u64,
@@ -446,11 +441,11 @@ async fn find_role(
         .ok_or(EngagementError::CountingUnknownRole)
 }
 
-// mirrors `counting::settings::is_safe_fail_role` (which takes serenity types)
-const fn safe_fail_role(guild_id: i64, role: &Role) -> bool {
+// mirrors `zayden_core::is_safe_role` (which takes serenity types)
+pub(super) const fn safe_role(guild_id: i64, role: &Role) -> bool {
     role.id.get() != guild_id.cast_unsigned()
         && !role.managed
-        && role.permissions.bits() & UNSAFE_ROLE_PERMISSIONS.bits() == 0
+        && role.permissions.bits() & ELEVATED_PERMISSIONS.bits() == 0
 }
 
 pub async fn save_counting_fail_role(
@@ -474,7 +469,7 @@ pub async fn save_counting_fail_role(
         }
         let role = parse_snowflake("role id", &form.role_id)?;
         let found = find_role(cx, guild_id, role).await?;
-        if !safe_fail_role(guild_id, &found) {
+        if !safe_role(guild_id, &found) {
             return Err(EngagementError::CountingUnsafeRole);
         }
         (Some(role.cast_signed()), minutes)

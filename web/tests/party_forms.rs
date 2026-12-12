@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use party::trivia::Period;
 use party::{PromptKind, Rating, Trivia};
 use web::app::guild::guild_id::engagement::party_actions;
 use web::engagement::EngagementError;
@@ -105,10 +106,58 @@ fn prompt_form_keeps_filled_trivia_choices_in_slot_order() {
 
     assert_eq!(
         form.trivia,
-        Some(Trivia {
+        Some(Trivia::Choice {
             choices: vec!["a".to_owned(), "b".to_owned(), "d".to_owned()],
             answer: 2
         })
+    );
+}
+
+#[test]
+fn prompt_form_builds_open_trivia_from_accepted_lines() {
+    let form = PromptForm::from_pairs(pairs(&[
+        ("guild", "7"),
+        ("bot", "zayden"),
+        ("kind", "trivia"),
+        ("body", "Capital of France?"),
+        ("format", "open"),
+        ("accepted", " Paris \r\n\r\nparis france\n"),
+    ]))
+    .unwrap();
+
+    assert_eq!(
+        form.trivia,
+        Some(Trivia::Open {
+            accepted: vec!["Paris".to_owned(), "paris france".to_owned()]
+        })
+    );
+}
+
+#[test]
+fn prompt_form_rejects_mixed_open_and_choice_fields() {
+    let with = |extra: (&str, &str)| {
+        PromptForm::from_pairs(pairs(&[
+            ("guild", "7"),
+            ("bot", "zayden"),
+            ("kind", "trivia"),
+            ("body", "Capital of France?"),
+            ("format", "open"),
+            ("accepted", "Paris"),
+            extra,
+        ]))
+    };
+
+    assert_eq!(with(("choice_1", "a")), Err(EngagementError::PromptTrivia));
+    assert_eq!(with(("answer", "1")), Err(EngagementError::PromptTrivia));
+    assert_eq!(
+        PromptForm::from_pairs(pairs(&[
+            ("guild", "7"),
+            ("bot", "zayden"),
+            ("kind", "dare"),
+            ("body", "Sing"),
+            ("accepted", "x"),
+        ])),
+        Err(EngagementError::PromptTrivia)
     );
 }
 
@@ -212,7 +261,9 @@ fn party_view_falls_back_to_defaults() {
         bot: Slot::Zayden,
         kind: PromptKind::Truth,
         page: 1,
-        edit: None
+        edit: None,
+        trivia_period: Period::All,
+        trivia_page: 0
     });
 
     for query in ["page=0", "page=abc", "page=-3", "kind=nope&bot=enzo&edit=zero"] {
@@ -235,6 +286,20 @@ fn party_view_href_only_carries_canonical_values() {
         view.href("7"),
         format!(
             "/guild/7/party?bot={}&kind=trivia&page=3&edit=9#prompt-editor",
+            Slot::Maria.as_str()
+        )
+    );
+}
+
+#[test]
+fn party_view_round_trips_the_trivia_board_keys() {
+    let view = PartyView::parse(Some("bot=maria&kind=trivia&tp=week&tpage=2"));
+    assert_eq!(view.trivia_period, Period::Week);
+    assert_eq!(view.trivia_page, 2);
+    assert_eq!(
+        view.href("7"),
+        format!(
+            "/guild/7/party?bot={}&kind=trivia&tp=week&tpage=2",
             Slot::Maria.as_str()
         )
     );

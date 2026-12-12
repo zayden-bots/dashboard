@@ -3,6 +3,7 @@ use std::str::FromStr;
 
 use party::deck::{self, DeckEntry, Source};
 use party::settings::{self, PartySettings};
+use party::trivia::Period;
 use party::{NewPrompt, PartyError, PromptKind, Rating, Trivia};
 use topcoat::context::Cx;
 use topcoat::router::request::uri;
@@ -92,15 +93,25 @@ pub struct PromptForm {
     pub trivia: Option<Trivia>,
 }
 
-fn party_error(error: PartyError, kind: Option<PromptKind>) -> EngagementError {
+pub(super) fn party_error(
+    error: PartyError,
+    kind: Option<PromptKind>,
+) -> EngagementError {
     match error {
         PartyError::InvalidBody if kind == Some(PromptKind::Wyr) => {
             EngagementError::PromptWyr
         },
         PartyError::InvalidBody => EngagementError::PromptBody,
-        PartyError::InvalidTrivia | PartyError::UnexpectedTrivia => {
-            EngagementError::PromptTrivia
-        },
+        PartyError::InvalidTrivia
+        | PartyError::UnexpectedTrivia
+        | PartyError::OpenWithChoices
+        | PartyError::InvalidQuestion => EngagementError::PromptTrivia,
+        PartyError::InvalidRole => EngagementError::TriviaUnsafeRole,
+        PartyError::RoleOverlap => EngagementError::TriviaRoleOverlap,
+        PartyError::InvalidAnswer => EngagementError::Invalid("answer"),
+        PartyError::InvalidRevealSecs => EngagementError::InvalidRevealSecs,
+        PartyError::TooManyTiers => EngagementError::TooManyTiers,
+        PartyError::TierRoleTaken => EngagementError::TierRoleTaken,
         PartyError::NotFound => EngagementError::PromptNotFound,
         PartyError::DeckFull => EngagementError::DeckFull,
         PartyError::InvalidQotdHour => EngagementError::QotdHour,
@@ -109,6 +120,12 @@ fn party_error(error: PartyError, kind: Option<PromptKind>) -> EngagementError {
         },
         PartyError::UnknownValue { field: "kind", .. } => {
             EngagementError::Invalid("kind")
+        },
+        PartyError::UnknownValue { field: "role", .. } => {
+            EngagementError::Invalid("role")
+        },
+        PartyError::UnknownValue { field: "points", .. } => {
+            EngagementError::Invalid("points")
         },
         other @ (PartyError::Database(_)
         | PartyError::Changed
@@ -127,13 +144,18 @@ fn party_error(error: PartyError, kind: Option<PromptKind>) -> EngagementError {
         | PartyError::InvalidCustomId(_)
         | PartyError::MissingOption(_)
         | PartyError::NotManager
+        | PartyError::NotTriviaStaff
         | PartyError::QotdNotSetUp
         | PartyError::QotdPostFailed
         | PartyError::UnknownAction
         | PartyError::StyleUnavailable
         | PartyError::NoGif
         | PartyError::NotOurMessage
-        | PartyError::ReportCooldown) => server_err(other),
+        | PartyError::ReportCooldown
+        | PartyError::NotStaff
+        | PartyError::NeedsManageRoles
+        | PartyError::RoleTooHigh
+        | PartyError::Ai(_)) => server_err(other),
     }
 }
 
@@ -250,6 +272,7 @@ impl PromptForm {
     ) -> Result<Self, EngagementError> {
         let (mut guild, mut bot, mut kind, mut body) = (None, None, None, None);
         let (mut id, mut answer) = (None, None);
+        let (mut format, mut accepted) = (None, None);
         let (mut first, mut second, mut third, mut fourth) =
             (None, None, None, None);
 
@@ -261,6 +284,8 @@ impl PromptForm {
                 "body" => take(&mut body, &key, value)?,
                 "id" => take(&mut id, &key, value)?,
                 "answer" => take(&mut answer, &key, value)?,
+                "format" => take(&mut format, &key, value)?,
+                "accepted" => take(&mut accepted, &key, value)?,
                 "choice_1" => take(&mut first, &key, value)?,
                 "choice_2" => take(&mut second, &key, value)?,
                 "choice_3" => take(&mut third, &key, value)?,
@@ -274,8 +299,9 @@ impl PromptForm {
             None | Some("") => None,
             Some(raw) => Some(parse_id(raw)?),
         };
-        let trivia = trivia_fields(
+        let trivia = trivia_format(
             kind,
+            format.as_deref().unwrap_or_default(),
             [
                 first.as_deref().unwrap_or_default(),
                 second.as_deref().unwrap_or_default(),
@@ -283,6 +309,7 @@ impl PromptForm {
                 fourth.as_deref().unwrap_or_default(),
             ],
             answer.as_deref().unwrap_or_default(),
+            accepted.as_deref().unwrap_or_default(),
         )?;
 
         Ok(Self {
@@ -335,7 +362,40 @@ pub fn trivia_fields(
     }
 
     let answer = answer_index.ok_or(EngagementError::PromptTrivia)?;
-    Ok(Some(Trivia { choices: kept, answer }))
+    Ok(Some(Trivia::Choice { choices: kept, answer }))
+}
+
+fn trivia_format(
+    kind: PromptKind,
+    format: &str,
+    choices: [&str; 4],
+    answer: &str,
+    accepted: &str,
+) -> Result<Option<Trivia>, EngagementError> {
+    let format = match format.trim() {
+        "" => "choice",
+        other => other,
+    };
+    let has_accepted = !accepted.trim().is_empty();
+
+    match (kind == PromptKind::Trivia, format) {
+        (true, "open") => {
+            let stray = choices.iter().any(|choice| !choice.trim().is_empty())
+                || !answer.trim().is_empty();
+            if stray {
+                return Err(EngagementError::PromptTrivia);
+            }
+            let accepted = accepted
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(str::to_owned)
+                .collect();
+            Ok(Some(Trivia::Open { accepted }))
+        },
+        (_, "choice") if !has_accepted => trivia_fields(kind, choices, answer),
+        _ => Err(EngagementError::PromptTrivia),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -344,12 +404,15 @@ pub struct PartyView {
     pub kind: PromptKind,
     pub page: usize,
     pub edit: Option<i64>,
+    pub trivia_period: Period,
+    pub trivia_page: u32,
 }
 
 impl PartyView {
     #[must_use]
     pub fn parse(query: Option<&str>) -> Self {
         let (mut bot, mut kind, mut page, mut edit) = (None, None, None, None);
+        let (mut trivia_period, mut trivia_page) = (None, None);
 
         for (key, value) in
             form_urlencoded::parse(query.unwrap_or_default().as_bytes())
@@ -359,6 +422,8 @@ impl PartyView {
                 "kind" if kind.is_none() => kind = Some(value),
                 "page" if page.is_none() => page = Some(value),
                 "edit" if edit.is_none() => edit = Some(value),
+                "tp" if trivia_period.is_none() => trivia_period = Some(value),
+                "tpage" if trivia_page.is_none() => trivia_page = Some(value),
                 _ => {},
             }
         }
@@ -377,6 +442,12 @@ impl PartyView {
             edit: edit
                 .and_then(|raw| raw.trim().parse::<i64>().ok())
                 .filter(|id| *id > 0),
+            trivia_period: trivia_period
+                .and_then(|raw| Period::from_str(&raw).ok())
+                .unwrap_or(Period::All),
+            trivia_page: trivia_page
+                .and_then(|raw| raw.trim().parse::<u32>().ok())
+                .unwrap_or(0),
         }
     }
 
@@ -394,6 +465,12 @@ impl PartyView {
         );
         if self.page > 1 {
             let _ = write!(href, "&page={}", self.page);
+        }
+        if self.trivia_period != Period::All {
+            let _ = write!(href, "&tp={}", self.trivia_period.as_str());
+        }
+        if self.trivia_page > 0 {
+            let _ = write!(href, "&tpage={}", self.trivia_page);
         }
         if let Some(id) = self.edit {
             let _ = write!(href, "&edit={id}#prompt-editor");

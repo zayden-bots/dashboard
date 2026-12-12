@@ -68,13 +68,26 @@ impl From<party::PartyError> for AdminError {
             | party::PartyError::InvalidCustomId(_)
             | party::PartyError::MissingOption(_)
             | party::PartyError::NotManager
+            | party::PartyError::NotTriviaStaff
             | party::PartyError::QotdNotSetUp
             | party::PartyError::QotdPostFailed
             | party::PartyError::UnknownAction
             | party::PartyError::StyleUnavailable
             | party::PartyError::NoGif
             | party::PartyError::NotOurMessage
-            | party::PartyError::ReportCooldown => Self::Party(e.to_string()),
+            | party::PartyError::ReportCooldown
+            | party::PartyError::NotStaff
+            | party::PartyError::InvalidAnswer
+            | party::PartyError::InvalidRevealSecs
+            | party::PartyError::TooManyTiers
+            | party::PartyError::TierRoleTaken
+            | party::PartyError::OpenWithChoices
+            | party::PartyError::InvalidQuestion
+            | party::PartyError::InvalidRole
+            | party::PartyError::RoleOverlap
+            | party::PartyError::NeedsManageRoles
+            | party::PartyError::RoleTooHigh
+            | party::PartyError::Ai(_) => Self::Party(e.to_string()),
         }
     }
 }

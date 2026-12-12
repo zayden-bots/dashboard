@@ -124,7 +124,11 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         EngagementError::CountingNeedManageRoles
         | EngagementError::CountingUnsafeRole
         | EngagementError::CountingUnknownRole
-        | EngagementError::CountingBypassFull => Some("role_id"),
+        | EngagementError::CountingBypassFull
+        | EngagementError::TierRoleTaken
+        | EngagementError::TriviaUnsafeRole
+        | EngagementError::TriviaRoleOverlap
+        | EngagementError::TriviaNeedManageRoles => Some("role_id"),
         EngagementError::CountingWebhookPro
         | EngagementError::CountingWebhookPermission
         | EngagementError::CountingWebhookFailed => Some("enabled"),
@@ -139,6 +143,8 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         },
         EngagementError::PromptBody | EngagementError::PromptWyr => Some("body"),
         EngagementError::PromptTrivia => Some("choice_1"),
+        EngagementError::InvalidRevealSecs => Some("reveal_secs"),
+        EngagementError::TooManyTiers => Some("points"),
         EngagementError::QotdHour | EngagementError::ChessHour => Some("hour"),
         EngagementError::Invalid(_)
         | EngagementError::PromptNotFound

@@ -57,8 +57,9 @@ pub enum EngagementError {
     #[error("a would-you-rather prompt needs two options separated by ` || `")]
     PromptWyr,
     #[error(
-        "trivia needs 2-4 choices of 1-100 characters, and the answer must be \
-         one of the filled-in choices"
+        "multiple-choice trivia needs 2-4 choices of 1-100 characters with the \
+         answer among them; open-ended trivia needs 1-10 accepted answers of \
+         1-100 characters"
     )]
     PromptTrivia,
     #[error("that prompt isn't in this deck")]
@@ -128,6 +129,23 @@ pub enum EngagementError {
     CountingWebhookFailed,
     #[error("the server save cap must be from 1 to 5")]
     CountingSavesCap,
+    #[error("reveal time must be between 10 seconds and 1 week")]
+    InvalidRevealSecs,
+    #[error("a server can have at most 10 trivia tiers")]
+    TooManyTiers,
+    #[error("that role is already used by another tier")]
+    TierRoleTaken,
+    #[error(
+        "that role can't be used for trivia: pick a role that isn't managed by \
+         an integration and has no moderator permissions"
+    )]
+    TriviaUnsafeRole,
+    #[error(
+        "each trivia role must be different: tiers, weekly and monthly can't share a role"
+    )]
+    TriviaRoleOverlap,
+    #[error("you need the Manage Roles permission to set trivia roles")]
+    TriviaNeedManageRoles,
 }
 
 impl EngagementError {
@@ -181,7 +199,13 @@ impl EngagementError {
             | Self::CountingWebhookPro
             | Self::CountingWebhookPermission
             | Self::CountingWebhookFailed
-            | Self::CountingSavesCap => false,
+            | Self::CountingSavesCap
+            | Self::InvalidRevealSecs
+            | Self::TooManyTiers
+            | Self::TierRoleTaken
+            | Self::TriviaUnsafeRole
+            | Self::TriviaRoleOverlap
+            | Self::TriviaNeedManageRoles => false,
         }
     }
 
