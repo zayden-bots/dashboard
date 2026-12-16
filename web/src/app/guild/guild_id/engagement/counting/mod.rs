@@ -1,6 +1,7 @@
 mod automation;
 mod channel;
 mod extras;
+mod filters;
 mod goal;
 mod history;
 mod roles;
@@ -36,23 +37,28 @@ use crate::engagement::counting::{
     CapForm,
     CountForm,
     FailRoleForm,
+    FilterForm,
     GoalForm,
     LiveboardForm,
     ModeForm,
     RemoveAutomationForm,
+    RemoveFilterForm,
     RemovePositionRoleForm,
     RulesForm,
     TimeoutForm,
     UniqueRolesForm,
+    UnlockForm,
     WebhookForm,
     add_counting_automation,
     add_counting_bypass,
     add_counting_channel,
+    add_counting_filter,
     add_counting_position_role,
     load_counting_page,
     remove_counting_automation,
     remove_counting_bypass,
     remove_counting_channel,
+    remove_counting_filter,
     remove_counting_position_role,
     save_counting_cap,
     save_counting_fail_role,
@@ -64,6 +70,7 @@ use crate::engagement::counting::{
     save_counting_unique_roles,
     save_counting_webhook,
     set_counting_count,
+    unlock_counting_channel,
 };
 use crate::engagement::games::ChannelForm;
 use crate::guild::seat::overview_href;
@@ -97,6 +104,9 @@ const AUTOMATION_REMOVE_FORM: &str = "counting-automation-remove";
 const POSITION_ADD_FORM: &str = "counting-position-add";
 const POSITION_REMOVE_FORM: &str = "counting-position-remove";
 const LIVEBOARD_FORM: &str = "counting-liveboard";
+const FILTER_ADD_FORM: &str = "counting-filter-add";
+const FILTER_REMOVE_FORM: &str = "counting-filter-remove";
+const UNLOCK_FORM: &str = "counting-unlock";
 
 const CHANNEL_FORMS: &[&str] = &[
     RULES_FORM,
@@ -114,6 +124,9 @@ const CHANNEL_FORMS: &[&str] = &[
     POSITION_ADD_FORM,
     POSITION_REMOVE_FORM,
     LIVEBOARD_FORM,
+    FILTER_ADD_FORM,
+    FILTER_REMOVE_FORM,
+    UNLOCK_FORM,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -136,6 +149,9 @@ enum CountingAction {
     AddPositionRole,
     RemovePositionRole,
     SaveLiveboard,
+    AddFilter,
+    RemoveFilter,
+    UnlockChannel,
 }
 
 impl FormAction for CountingAction {
@@ -158,6 +174,9 @@ impl FormAction for CountingAction {
         Self::AddPositionRole,
         Self::RemovePositionRole,
         Self::SaveLiveboard,
+        Self::AddFilter,
+        Self::RemoveFilter,
+        Self::UnlockChannel,
     ];
 
     fn name(self) -> &'static str {
@@ -180,6 +199,9 @@ impl FormAction for CountingAction {
             Self::AddPositionRole => "add-position-role",
             Self::RemovePositionRole => "remove-position-role",
             Self::SaveLiveboard => "save-liveboard",
+            Self::AddFilter => "add-filter",
+            Self::RemoveFilter => "remove-filter",
+            Self::UnlockChannel => "unlock-channel",
         }
     }
 }
@@ -209,6 +231,9 @@ impl CountingAction {
             Self::AddPositionRole => POSITION_ADD_FORM,
             Self::RemovePositionRole => POSITION_REMOVE_FORM,
             Self::SaveLiveboard => LIVEBOARD_FORM,
+            Self::AddFilter => FILTER_ADD_FORM,
+            Self::RemoveFilter => FILTER_REMOVE_FORM,
+            Self::UnlockChannel => UNLOCK_FORM,
         }
     }
 
@@ -230,7 +255,10 @@ impl CountingAction {
             | Self::RemoveAutomation
             | Self::AddPositionRole
             | Self::RemovePositionRole
-            | Self::SaveLiveboard => pairs
+            | Self::SaveLiveboard
+            | Self::AddFilter
+            | Self::RemoveFilter
+            | Self::UnlockChannel => pairs
                 .iter()
                 .find(|(name, _)| name == "channel_id")
                 .and_then(|(_, id)| id.trim().parse::<i64>().ok())
@@ -258,6 +286,9 @@ impl CountingAction {
             Self::AddPositionRole => "Position role added.",
             Self::RemovePositionRole => "Position role removed.",
             Self::SaveLiveboard => "Liveboard saved. It appears within a minute.",
+            Self::AddFilter => "Filter added. It applies within a minute.",
+            Self::RemoveFilter => "Filter removed.",
+            Self::UnlockChannel => "Channel unlocked, if it was locked.",
         }
     }
 }
@@ -397,6 +428,21 @@ async fn save(
             let form = LiveboardForm::from_pairs(pairs)?;
             form.ensure_path_guild(guild_id)?;
             save_counting_liveboard(cx, &form).await
+        },
+        CountingAction::AddFilter => {
+            let form = FilterForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            add_counting_filter(cx, &form).await
+        },
+        CountingAction::RemoveFilter => {
+            let form = RemoveFilterForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            remove_counting_filter(cx, &form).await
+        },
+        CountingAction::UnlockChannel => {
+            let form = UnlockForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            unlock_counting_channel(cx, &form).await
         },
     }
 }

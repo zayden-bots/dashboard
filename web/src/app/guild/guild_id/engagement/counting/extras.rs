@@ -96,7 +96,7 @@ pub(super) async fn help_section(cx: &Cx) -> Result<impl View> {
                     "LaTeX: \\frac{a}{b}, \\sqrt{x}, \\sqrt[n]{x}, \\cdot, \\times, \\div, \\left( \\right), optionally wrapped in $\u{2026}$, $$\u{2026}$$, \\(\u{2026}\\) or \\[\u{2026}\\]."
                 </li>
                 <li>
-                    "The result must be a whole number. Math works only in the Decimal number system with Accept math expressions on."
+                    "The result must be a whole number. Math works only in the Decimal and Decimals number systems with Accept math expressions on."
                 </li>
                 <li>
                     "With Zayden Pro and the rendered-math rule on, Zayden replies with an image of the typeset sum."

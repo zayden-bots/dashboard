@@ -114,6 +114,22 @@ fn counting_automation_errors_read_as_the_dashboard_shows_them() {
             EngagementError::CountingRoleTooHigh,
             "that role is above Zayden's highest role or your own, so it can't be assigned",
         ),
+        (EngagementError::CountingFilter("Nope.".to_owned()), "Nope."),
+        (
+            EngagementError::CountingFiltersFull,
+            "a counting channel can have at most 10 filters",
+        ),
+        (EngagementError::CountingFilterExists, "that filter already exists"),
+        (EngagementError::CountingFilterMissing, "that filter no longer exists"),
+        (EngagementError::CountingRulePattern("Bad.".to_owned()), "Bad."),
+        (
+            EngagementError::CountingRuleTarget,
+            "the count to set must be a whole number from 0 to 1000000",
+        ),
+        (
+            EngagementError::CountingUnlockDenied,
+            "Zayden needs the Manage Roles permission in that channel to unlock it",
+        ),
     ];
 
     for (error, message) in cases {

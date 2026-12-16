@@ -14,6 +14,7 @@ use super::{
     PAGE,
     POSITION_ADD_FORM,
     POSITION_REMOVE_FORM,
+    UNLOCK_FORM,
 };
 use crate::app::guild::guild_id::engagement::action::form_action;
 use crate::app::guild::guild_id::engagement::state::PageState;
@@ -89,6 +90,8 @@ pub(super) async fn automations(
     let sent = state.sent_for_channel(AUTOMATION_ADD_FORM, config.channel_id);
     let sent_remove =
         state.sent_for_channel(AUTOMATION_REMOVE_FORM, config.channel_id);
+    let unlock_form = format!("{UNLOCK_FORM}-{cid}");
+    let sent_unlock = state.sent_for_channel(UNLOCK_FORM, config.channel_id);
     let rules = &page.extras_for(config.channel_id).automations;
     let infos = page.roles.as_deref().unwrap_or_default();
     let limit = if page.pro { PRO_RULES } else { FREE_RULES };
@@ -100,6 +103,7 @@ pub(super) async fn automations(
         ("at_least", "Every count from #N"),
         ("score", "When a member reaches N correct counts"),
         ("fail", "When the count is ruined"),
+        ("regex", "When a count matches a pattern"),
     ]));
     let actions = Ok(options(&[
         ("add_role", "Give a role"),
@@ -109,6 +113,7 @@ pub(super) async fn automations(
         ("message", "Send a message"),
         ("react", "React"),
         ("lock", "Lock the channel"),
+        ("set_count", "Set the count"),
     ]));
 
     Ok(view! {
@@ -135,7 +140,7 @@ pub(super) async fn automations(
                         rule_id: rule.id,
                         text: format!(
                             "{} → {}",
-                            trigger_text(rule.trigger),
+                            trigger_text(&rule.trigger),
                             action_text(&rule.action, &|id| role_label(infos, &id.to_string())),
                         )
                     )
@@ -190,6 +195,25 @@ pub(super) async fn automations(
                 help: Some("For role actions."),
                 error: sent.error("role_id")
             )
+            text_row(
+                form: &add_form,
+                name: "pattern",
+                label: "Pattern",
+                value: sent.value("pattern", ""),
+                max_length: Some(200),
+                help: Some("For the pattern trigger."),
+                error: sent.error("pattern")
+            )
+            text_row(
+                form: &add_form,
+                name: "target",
+                label: "Count to set",
+                value: sent.value("target", ""),
+                input_type: "number",
+                step: Some("1"),
+                help: Some("For Set the count: the count value to jump to."),
+                error: sent.error("target")
+            )
             textarea_row(
                 form: &add_form,
                 name: "content",
@@ -211,9 +235,27 @@ pub(super) async fn automations(
                 </button>
             </div>
         </form>
-        <p class="field-hint">
-            "Lock stops everyone sending messages; reopen with /counting-config unlock."
-        </p>
+        <form
+            method="post"
+            action=(form_action(guild_id, PAGE, CountingAction::UnlockChannel))
+            data-pending=""
+        >
+            if let Some(message) = sent_unlock.summary() {
+                form_summary(form: &unlock_form, message: message, outcome: "Not unlocked")
+            }
+            <input type="hidden" name="guild" value=(guild_id)>
+            <input type="hidden" name="channel_id" value=(cid.as_str())>
+            <p class="field-hint">"Lock stops everyone sending messages."</p>
+            <div class="form-actions">
+                <button
+                    type="submit"
+                    class=(button_variants(ButtonVariant::Secondary, ButtonSize::Md))
+                    data-pending-label="Unlocking\u{2026}"
+                >
+                    "Unlock channel"
+                </button>
+            </div>
+        </form>
     }
     .boxed())
 }

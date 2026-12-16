@@ -160,6 +160,9 @@ fn action_names_are_distinct_path_segments() {
         "add-position-role",
         "remove-position-role",
         "save-liveboard",
+        "add-filter",
+        "remove-filter",
+        "unlock-channel",
     ]);
     for names in [arcade_actions(), counting_actions(), discover_actions()] {
         assert_ne!(names.len(), 0);

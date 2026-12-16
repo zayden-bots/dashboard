@@ -143,6 +143,11 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         EngagementError::CountingRule(_)
         | EngagementError::CountingRuleNeedsText => Some("content"),
         EngagementError::CountingRuleN => Some("n"),
+        EngagementError::CountingFilter(_)
+        | EngagementError::CountingFiltersFull
+        | EngagementError::CountingFilterExists
+        | EngagementError::CountingRulePattern(_) => Some("pattern"),
+        EngagementError::CountingRuleTarget => Some("target"),
         EngagementError::CountingRulesFree | EngagementError::CountingRulesFull => {
             Some("trigger")
         },
@@ -173,6 +178,8 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         | EngagementError::ImageNotFound
         | EngagementError::CountingRuleMissing
         | EngagementError::CountingRoleMissing
+        | EngagementError::CountingFilterMissing
+        | EngagementError::CountingUnlockDenied
         | EngagementError::GuildMismatch => None,
     }
 }

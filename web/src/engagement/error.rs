@@ -137,6 +137,20 @@ pub enum EngagementError {
     CountingRule(String),
     #[error("the count must be a whole number from 1 to 1000000000")]
     CountingRuleN,
+    #[error("{0}")]
+    CountingFilter(String),
+    #[error("a counting channel can have at most 10 filters")]
+    CountingFiltersFull,
+    #[error("that filter already exists")]
+    CountingFilterExists,
+    #[error("that filter no longer exists")]
+    CountingFilterMissing,
+    #[error("{0}")]
+    CountingRulePattern(String),
+    #[error("the count to set must be a whole number from 0 to 1000000")]
+    CountingRuleTarget,
+    #[error("Zayden needs the Manage Roles permission in that channel to unlock it")]
+    CountingUnlockDenied,
     #[error(
         "free servers get 3 automations per channel; Zayden Pro raises that to 25"
     )]
@@ -242,6 +256,13 @@ impl EngagementError {
             | Self::CountingGoalBehind
             | Self::CountingRule(_)
             | Self::CountingRuleN
+            | Self::CountingFilter(_)
+            | Self::CountingFiltersFull
+            | Self::CountingFilterExists
+            | Self::CountingFilterMissing
+            | Self::CountingRulePattern(_)
+            | Self::CountingRuleTarget
+            | Self::CountingUnlockDenied
             | Self::CountingRulesFree
             | Self::CountingRulesFull
             | Self::CountingRuleMissing

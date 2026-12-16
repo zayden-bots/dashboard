@@ -3,10 +3,12 @@ use counting::automation::{
     Action,
     FREE_RULES,
     MAX_RULE_N,
+    MAX_SET_COUNT,
     PRO_RULES,
     Trigger,
 };
-use counting::{automation_store, tasks};
+use counting::pattern::Pattern;
+use counting::{automation_store, engine, settings, tasks};
 use topcoat::context::Cx;
 use twilight_model::id::Id;
 
@@ -25,7 +27,17 @@ use crate::engagement::games::{parse_channel, require_game_channel, zayden_guild
 use crate::engagement::parse::parse_snowflake;
 
 form_args! {
-    AddAutomationForm { guild, channel_id, trigger, n, action, role_id, content }
+    AddAutomationForm {
+        guild,
+        channel_id,
+        trigger,
+        n,
+        action,
+        role_id,
+        content,
+        pattern,
+        target,
+    }
 }
 
 form_args! {
@@ -57,9 +69,11 @@ pub fn parse_rule(
     action: &str,
     role_id: &str,
     content: &str,
+    pattern: &str,
+    target: &str,
 ) -> Result<ParsedRule, EngagementError> {
     let kind = trigger.trim();
-    let n = if kind == "fail" {
+    let n = if matches!(kind, "fail" | "regex") {
         0
     } else {
         whole(n, EngagementError::CountingRuleN)
@@ -67,8 +81,16 @@ pub fn parse_rule(
             .filter(|n| (1..=MAX_RULE_N).contains(n))
             .ok_or(EngagementError::CountingRuleN)?
     };
-    let trigger =
-        Trigger::from_db(kind, n).ok_or(EngagementError::Invalid("trigger"))?;
+    let pattern = if kind == "regex" {
+        Pattern::new(pattern).map_err(|error| {
+            EngagementError::CountingRulePattern(error.to_string())
+        })?;
+        Some(pattern)
+    } else {
+        None
+    };
+    let trigger = Trigger::from_db(kind, n, pattern)
+        .ok_or(EngagementError::Invalid("trigger"))?;
 
     let action_kind = action.trim();
     let role = match action_kind {
@@ -90,10 +112,21 @@ pub fn parse_rule(
         },
         _ => None,
     };
-    let action = Action::from_db(action_kind, role.map(u64::cast_signed), text)
-        .ok_or(EngagementError::Invalid("action"))?;
+    let value = if action_kind == "set_count" {
+        Some(
+            whole(target, EngagementError::CountingRuleTarget)
+                .ok()
+                .filter(|value| (0..=MAX_SET_COUNT).contains(value))
+                .ok_or(EngagementError::CountingRuleTarget)?,
+        )
+    } else {
+        None
+    };
+    let action =
+        Action::from_db(action_kind, role.map(u64::cast_signed), text, value)
+            .ok_or(EngagementError::Invalid("action"))?;
 
-    automation::validate(trigger, &action)
+    automation::validate(&trigger, &action)
         .map_err(|error| EngagementError::CountingRule(error.to_string()))?;
 
     Ok(ParsedRule { trigger, action, role })
@@ -113,9 +146,20 @@ pub async fn add_counting_automation(
         &form.action,
         &form.role_id,
         &form.content,
+        &form.pattern,
+        &form.target,
     )?;
     if let Some(role) = parsed.role {
         check_role(cx, &form.guild, guild_id, role).await?;
+    }
+    if let Action::SetCount(value) = parsed.action {
+        let config = settings::load(pool, channel)
+            .await
+            .map_err(counting_error)?
+            .filter(|config| config.guild_id == guild_id)
+            .ok_or(EngagementError::ChannelNotListed)?;
+        engine::set_count_target(config.system, config.sequence, value)
+            .map_err(counting_error)?;
     }
 
     let limit = if is_pro(cx, guild_id).await { PRO_RULES } else { FREE_RULES };
@@ -123,7 +167,7 @@ pub async fn add_counting_automation(
         pool,
         guild_id,
         channel,
-        parsed.trigger,
+        &parsed.trigger,
         &parsed.action,
         limit,
     )

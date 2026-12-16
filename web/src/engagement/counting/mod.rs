@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use counting::automation::Rule;
 use counting::automation_store::{self, Liveboard, PositionRole};
+use counting::filter::{self, Filter};
 use counting::leaderboard::{self, Board, Period, Scope};
 use counting::saves::{self, GuildSaves};
 use counting::sequence::Sequence;
@@ -18,6 +19,7 @@ use zayden_app::applications::Slot;
 use zayden_core::ELEVATED_PERMISSIONS;
 
 mod automation;
+mod filters;
 pub mod history;
 mod roles;
 
@@ -35,6 +37,14 @@ pub use self::automation::{
     remove_counting_automation,
     remove_counting_position_role,
     save_counting_liveboard,
+};
+pub use self::filters::{
+    FilterForm,
+    RemoveFilterForm,
+    UnlockForm,
+    add_counting_filter,
+    remove_counting_filter,
+    unlock_counting_channel,
 };
 use self::roles::check_role;
 pub use self::roles::{
@@ -145,6 +155,7 @@ pub struct CountingPage {
 }
 
 static NO_EXTRAS: ChannelExtras = ChannelExtras {
+    filters: Vec::new(),
     automations: Vec::new(),
     position_roles: Vec::new(),
     liveboard: None,
@@ -160,6 +171,7 @@ impl CountingPage {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChannelExtras {
+    pub filters: Vec<Filter>,
     pub automations: Vec<Rule>,
     pub position_roles: Vec<PositionRole>,
     pub liveboard: Option<Liveboard>,
@@ -194,6 +206,12 @@ fn counting_error(error: CountingError) -> EngagementError {
         CountingError::InvalidRule(error) => {
             EngagementError::CountingRule(error.to_string())
         },
+        CountingError::InvalidFilter(error) => {
+            EngagementError::CountingFilter(error.to_string())
+        },
+        CountingError::FilterLimit => EngagementError::CountingFiltersFull,
+        CountingError::FilterExists => EngagementError::CountingFilterExists,
+        CountingError::FilterNotFound => EngagementError::CountingFilterMissing,
         CountingError::RuleLimitFree => EngagementError::CountingRulesFree,
         CountingError::RuleLimit => EngagementError::CountingRulesFull,
         CountingError::RuleNotFound => EngagementError::CountingRuleMissing,
@@ -364,6 +382,9 @@ pub async fn load_counting_page(
     for config in &configs {
         let channel_id = config.channel_id;
         extras.insert(channel_id, ChannelExtras {
+            filters: filter::list(pool, guild_id, channel_id)
+                .await
+                .map_err(counting_error)?,
             automations: automation_store::list_rules(pool, guild_id, channel_id)
                 .await
                 .map_err(counting_error)?,

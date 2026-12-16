@@ -3080,6 +3080,115 @@ async fn the_counting_page_changes_mode_and_sets_the_count(
 }
 
 #[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_counting_page_switches_to_tenths(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.mock_free_guild(7);
+    app.guild_directory(7);
+    app.seat_zayden(7).await.unwrap();
+    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+
+    let saved = app
+        .post_admin("/guild/7/counting/save-mode", &mode_fields("tenths", "1", "1"))
+        .await
+        .unwrap();
+    assert_eq!(saved.status, StatusCode::SEE_OTHER);
+    let rows = counting::store::guild_channels(&pool, 7).await.unwrap();
+    assert_eq!(rows[0].system, counting::system::NumberSystem::Tenths);
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_counting_page_adds_and_removes_filters(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.mock_free_guild(7);
+    app.guild_directory(7);
+    app.seat_zayden(7).await.unwrap();
+    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+
+    let added = app
+        .post_admin("/guild/7/counting/add-filter", &[
+            ("guild", "7"),
+            ("channel_id", "21"),
+            ("pattern", "(?i)<b>spam</b>"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(added.status, StatusCode::SEE_OTHER);
+    let filters = counting::filter::list(&pool, 7, 21).await.unwrap();
+    assert_eq!(filters.len(), 1);
+
+    let invalid = app
+        .post_admin("/guild/7/counting/add-filter", &[
+            ("guild", "7"),
+            ("channel_id", "21"),
+            ("pattern", "("),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        invalid.html.contains("That isn&#39;t a valid regular expression.")
+            || invalid.html.contains("That isn't a valid regular expression."),
+        "{}",
+        invalid.html
+    );
+    assert!(!invalid.html.contains("<b>spam</b>"), "{}", invalid.html);
+
+    let duplicate = app
+        .post_admin("/guild/7/counting/add-filter", &[
+            ("guild", "7"),
+            ("channel_id", "21"),
+            ("pattern", "(?i)<b>spam</b>"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(duplicate.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        duplicate.html.contains("that filter already exists"),
+        "{}",
+        duplicate.html
+    );
+
+    let id = filters[0].id.to_string();
+    let removed = app
+        .post_admin("/guild/7/counting/remove-filter", &[
+            ("guild", "7"),
+            ("channel_id", "21"),
+            ("filter_id", id.as_str()),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(removed.status, StatusCode::SEE_OTHER);
+    assert_eq!(counting::filter::list(&pool, 7, 21).await.unwrap().len(), 0);
+
+    let missing = app
+        .post_admin("/guild/7/counting/remove-filter", &[
+            ("guild", "7"),
+            ("channel_id", "21"),
+            ("filter_id", id.as_str()),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(missing.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        missing.html.contains("that filter no longer exists"),
+        "{}",
+        missing.html
+    );
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
 async fn the_counting_page_sets_saves_cap_and_bypass_and_fail_roles(
     options: PgPoolOptions,
     connect: PgConnectOptions,
@@ -3456,7 +3565,7 @@ const fn automation_fields<'a>(
     action: &'a str,
     role: &'a str,
     content: &'a str,
-) -> [(&'a str, &'a str); 7] {
+) -> [(&'a str, &'a str); 9] {
     [
         ("guild", guild),
         ("channel_id", channel),
@@ -3465,6 +3574,8 @@ const fn automation_fields<'a>(
         ("action", action),
         ("role_id", role),
         ("content", content),
+        ("pattern", ""),
+        ("target", ""),
     ]
 }
 
@@ -3585,7 +3696,7 @@ async fn removing_an_automation_of_another_guild_deletes_nothing(
         &pool,
         8,
         55,
-        counting::automation::Trigger::At(5),
+        &counting::automation::Trigger::At(5),
         &counting::automation::Action::Pin,
         3,
     )

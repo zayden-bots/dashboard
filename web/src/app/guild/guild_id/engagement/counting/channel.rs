@@ -8,6 +8,7 @@ use topcoat::context::Cx;
 use topcoat::view::{View, ViewExt, component, view};
 
 use super::automation::{automations, liveboard_form, position_roles};
+use super::filters::message_filters;
 use super::goal::goal_form;
 use super::history::history;
 use super::roles::{timeout_form, unique_roles_form};
@@ -101,6 +102,7 @@ pub(super) async fn channel_panel(
             )
             timeout_form(guild_id: guild_id, page: page, config: config, state: state)
             bypass_forms(guild_id: guild_id, page: page, config: config, state: state)
+            message_filters(guild_id: guild_id, page: page, config: config, state: state)
             automations(guild_id: guild_id, page: page, config: config, state: state)
             position_roles(
                 guild_id: guild_id,
@@ -222,7 +224,7 @@ async fn rules_form(
                 name: "math",
                 label: "Accept math expressions",
                 value: math,
-                help: Some("Only in the Decimal system.")
+                help: Some("Only in the Decimal and Decimals systems.")
             )
             toggle_row(
                 form: &form,
@@ -339,7 +341,9 @@ async fn mode_form(
                 value: sent.value("start", &stored_start),
                 input_type: "number",
                 step: Some("1"),
-                help: Some("Used by Count by a step only. Negative steps count down."),
+                help: Some(
+                    "Used by Count by a step only. Negative steps count down. Decimals counts in tenths (15 = 1.5); Time counts seconds."
+                ),
                 error: sent.error("start")
             )
             text_row(
@@ -349,7 +353,9 @@ async fn mode_form(
                 value: sent.value("step", &stored_step),
                 input_type: "number",
                 step: Some("1"),
-                help: Some("Used by Count by a step only. Negative steps count down."),
+                help: Some(
+                    "Used by Count by a step only. Negative steps count down. Decimals counts in tenths (15 = 1.5); Time counts seconds."
+                ),
                 error: sent.error("step")
             )
             <div class="form-actions">
@@ -408,7 +414,9 @@ async fn count_form(
                 value: sent.value("value", ""),
                 input_type: "number",
                 step: Some("1"),
-                help: Some("Leave empty to restart. The current run is reset."),
+                help: Some(
+                    "Leave empty to restart. The current run is reset. Decimals counts in tenths (15 = 1.5); Time counts seconds."
+                ),
                 error: sent.error("value")
             )
             <div class="form-actions">
