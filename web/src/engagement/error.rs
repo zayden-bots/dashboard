@@ -129,6 +129,44 @@ pub enum EngagementError {
     CountingWebhookFailed,
     #[error("the server save cap must be from 1 to 5")]
     CountingSavesCap,
+    #[error("the goal must be a whole number of 1 or more, or empty to clear it")]
+    CountingGoal,
+    #[error("the goal must be ahead of the current count")]
+    CountingGoalBehind,
+    #[error("{0}")]
+    CountingRule(String),
+    #[error("the count must be a whole number from 1 to 1000000000")]
+    CountingRuleN,
+    #[error(
+        "free servers get 3 automations per channel; Zayden Pro raises that to 25"
+    )]
+    CountingRulesFree,
+    #[error("a channel can have at most 25 automations")]
+    CountingRulesFull,
+    #[error("that automation no longer exists")]
+    CountingRuleMissing,
+    #[error("pick a role for that action")]
+    CountingRuleNeedsRole,
+    #[error("enter the message or emoji for that action")]
+    CountingRuleNeedsText,
+    #[error("timeout settings are out of range: fails 1 to 50, minutes 1 to 43200")]
+    CountingTimeout,
+    #[error("top must be a whole number from 1 to 25")]
+    CountingTopN,
+    #[error("position roles need Zayden Pro")]
+    CountingPositionPro,
+    #[error("a channel can have at most 5 position roles")]
+    CountingPositionFull,
+    #[error("that role is no longer set")]
+    CountingRoleMissing,
+    #[error("liveboards need Zayden Pro")]
+    CountingLiveboardPro,
+    #[error("Zayden can't post in that channel")]
+    CountingLiveboardAccess,
+    #[error(
+        "that role is above Zayden's highest role or your own, so it can't be assigned"
+    )]
+    CountingRoleTooHigh,
     #[error("reveal time must be between 10 seconds and 1 week")]
     InvalidRevealSecs,
     #[error("a server can have at most 10 trivia tiers")]
@@ -200,6 +238,23 @@ impl EngagementError {
             | Self::CountingWebhookPermission
             | Self::CountingWebhookFailed
             | Self::CountingSavesCap
+            | Self::CountingGoal
+            | Self::CountingGoalBehind
+            | Self::CountingRule(_)
+            | Self::CountingRuleN
+            | Self::CountingRulesFree
+            | Self::CountingRulesFull
+            | Self::CountingRuleMissing
+            | Self::CountingRuleNeedsRole
+            | Self::CountingRuleNeedsText
+            | Self::CountingTimeout
+            | Self::CountingTopN
+            | Self::CountingPositionPro
+            | Self::CountingPositionFull
+            | Self::CountingRoleMissing
+            | Self::CountingLiveboardPro
+            | Self::CountingLiveboardAccess
+            | Self::CountingRoleTooHigh
             | Self::InvalidRevealSecs
             | Self::TooManyTiers
             | Self::TierRoleTaken

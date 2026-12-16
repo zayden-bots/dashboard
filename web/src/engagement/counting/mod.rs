@@ -1,19 +1,50 @@
 use std::collections::HashMap;
 
-use counting::CountingError;
+use counting::automation::Rule;
+use counting::automation_store::{self, Liveboard, PositionRole};
 use counting::leaderboard::{self, Board, Period, Scope};
 use counting::saves::{self, GuildSaves};
 use counting::sequence::Sequence;
 use counting::settings::{self, Added, ChannelConfig, RulesPatch};
-use counting::store::{self, ChannelRow};
+use counting::store::{self, ChannelRow, RunRecord};
 use counting::system::NumberSystem;
+use counting::{CountingError, tasks};
 use topcoat::context::Cx;
 use twilight_http::error::ErrorType;
 use twilight_http::request::AuditLogReason;
 use twilight_model::guild::Role;
 use twilight_model::id::Id;
+use zayden_app::applications::Slot;
 use zayden_core::ELEVATED_PERMISSIONS;
 
+mod automation;
+pub mod history;
+mod roles;
+
+pub use self::automation::{
+    AddAutomationForm,
+    AddPositionRoleForm,
+    LiveboardForm,
+    ParsedRule,
+    RemoveAutomationForm,
+    RemovePositionRoleForm,
+    add_counting_automation,
+    add_counting_position_role,
+    parse_rule,
+    parse_top_n,
+    remove_counting_automation,
+    remove_counting_position_role,
+    save_counting_liveboard,
+};
+use self::roles::check_role;
+pub use self::roles::{
+    TimeoutForm,
+    UniqueRolesForm,
+    ceiling,
+    parse_timeout,
+    save_counting_timeout_role,
+    save_counting_unique_roles,
+};
 use super::error::{EngagementError, server_err};
 use super::form::form_args;
 use super::games::{
@@ -28,14 +59,15 @@ use crate::auth::{
     ChannelInfo,
     RoleInfo,
     admin_guild_id,
+    app_state,
     db_pool,
-    guild_admin_context,
     guild_client,
     list_guild_channels,
     list_guild_roles,
     web_state,
 };
 use crate::guild::dto::Tier;
+use crate::guild::seat::seat;
 use crate::guild::support::display_name;
 use crate::guild::tier::guild_server_tier;
 
@@ -53,7 +85,14 @@ form_args! {
         math,
         delete_wrong,
         render_math,
+        topic,
+        easter_eggs,
+        global_listed,
     }
+}
+
+form_args! {
+    GoalForm { guild, channel_id, goal }
 }
 
 form_args! {
@@ -102,6 +141,29 @@ pub struct CountingPage {
     pub channels: Result<Vec<ChannelInfo>, String>,
     pub roles: Result<Vec<RoleInfo>, String>,
     pub leaders: Result<Leaders, String>,
+    pub extras: HashMap<i64, ChannelExtras>,
+}
+
+static NO_EXTRAS: ChannelExtras = ChannelExtras {
+    automations: Vec::new(),
+    position_roles: Vec::new(),
+    liveboard: None,
+    runs: Vec::new(),
+};
+
+impl CountingPage {
+    #[must_use]
+    pub fn extras_for(&self, channel_id: i64) -> &ChannelExtras {
+        self.extras.get(&channel_id).unwrap_or(&NO_EXTRAS)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChannelExtras {
+    pub automations: Vec<Rule>,
+    pub position_roles: Vec<PositionRole>,
+    pub liveboard: Option<Liveboard>,
+    pub runs: Vec<RunRecord>,
 }
 
 fn counting_error(error: CountingError) -> EngagementError {
@@ -128,6 +190,18 @@ fn counting_error(error: CountingError) -> EngagementError {
         },
         CountingError::WebhookCreateFailed => EngagementError::CountingWebhookFailed,
         CountingError::InvalidCap => EngagementError::CountingSavesCap,
+        CountingError::GoalBehind => EngagementError::CountingGoalBehind,
+        CountingError::InvalidRule(error) => {
+            EngagementError::CountingRule(error.to_string())
+        },
+        CountingError::RuleLimitFree => EngagementError::CountingRulesFree,
+        CountingError::RuleLimit => EngagementError::CountingRulesFull,
+        CountingError::RuleNotFound => EngagementError::CountingRuleMissing,
+        CountingError::InvalidTimeoutRole => EngagementError::CountingTimeout,
+        CountingError::LiveboardNeedsPro => EngagementError::CountingLiveboardPro,
+        CountingError::PositionRolesNeedPro => EngagementError::CountingPositionPro,
+        CountingError::PositionRoleLimit => EngagementError::CountingPositionFull,
+        CountingError::RoleTooHigh => EngagementError::CountingRoleTooHigh,
         other @ (CountingError::Database(_)
         | CountingError::Discord(_)
         | CountingError::Json(_)
@@ -140,25 +214,19 @@ fn counting_error(error: CountingError) -> EngagementError {
         | CountingError::GuildSavesFull
         | CountingError::MathRender(_)
         | CountingError::Graphics(_)
-        | CountingError::RoleTooHigh
-        | CountingError::InvalidRule(_)
         | CountingError::RuleMissing(_)
-        | CountingError::RuleLimitFree
-        | CountingError::RuleLimit
-        | CountingError::RuleNotFound
         | CountingError::NotifyLimit
         | CountingError::NotifyChannelFull
         | CountingError::NotifyBehind
         | CountingError::NotifyTooFrequent
         | CountingError::NotifyDuplicate
         | CountingError::NotifyNotFound
-        | CountingError::GoalBehind
-        | CountingError::InvalidTimeoutRole
         | CountingError::NeedManagePermissions
-        | CountingError::LiveboardNeedsPro
         | CountingError::LiveboardNoAccess
-        | CountingError::PositionRolesNeedPro
-        | CountingError::PositionRoleLimit) => server_err(other),
+        | CountingError::EconomyOff
+        | CountingError::NotEnoughCoins(_)
+        | CountingError::SaveBoughtToday
+        | CountingError::PersonalSavesFull) => server_err(other),
     }
 }
 
@@ -278,6 +346,7 @@ pub async fn load_counting_page(
             channels: Ok(Vec::new()),
             roles: Ok(Vec::new()),
             leaders: Ok(Leaders { all_time: Vec::new(), month: Vec::new() }),
+            extras: HashMap::new(),
         });
     }
 
@@ -291,6 +360,27 @@ pub async fn load_counting_page(
     let roles = list_guild_roles(cx, guild).await.map_err(|e| e.to_string());
     let leaders = load_leaders(cx, guild_id).await.map_err(|e| e.to_string());
 
+    let mut extras = HashMap::new();
+    for config in &configs {
+        let channel_id = config.channel_id;
+        extras.insert(channel_id, ChannelExtras {
+            automations: automation_store::list_rules(pool, guild_id, channel_id)
+                .await
+                .map_err(counting_error)?,
+            position_roles: automation_store::list_position_roles(
+                pool, guild_id, channel_id,
+            )
+            .await
+            .map_err(counting_error)?,
+            liveboard: automation_store::liveboard(pool, channel_id)
+                .await
+                .map_err(counting_error)?,
+            runs: store::recent_runs(pool, guild_id, channel_id, 50)
+                .await
+                .map_err(counting_error)?,
+        });
+    }
+
     Ok(CountingPage {
         present: true,
         pro,
@@ -300,7 +390,12 @@ pub async fn load_counting_page(
         channels,
         roles,
         leaders,
+        extras,
     })
+}
+
+async fn application_id(cx: &Cx, guild_id: i64) -> Result<i64, EngagementError> {
+    Ok(seat(app_state(cx)?, guild_id, Slot::Zayden).await?.application_id)
 }
 
 pub async fn add_counting_channel(
@@ -363,6 +458,12 @@ pub async fn save_counting_rules(
     let channel = parse_channel(&form.channel_id)?;
     let pool = db_pool(cx)?;
 
+    let topic = flag(&form.topic)?;
+    let was_topic = settings::load(pool, channel)
+        .await
+        .map_err(counting_error)?
+        .is_some_and(|config| config.topic);
+
     let patch = RulesPatch {
         consecutive: Some(whole(
             &form.consecutive,
@@ -381,15 +482,69 @@ pub async fn save_counting_rules(
             EngagementError::CountingCheckpoint,
         )?),
         render_math: Some(flag(&form.render_math)?),
-        topic: None,
-        easter_eggs: None,
+        topic: Some(topic),
+        easter_eggs: Some(flag(&form.easter_eggs)?),
+        global_listed: Some(flag(&form.global_listed)?),
     };
 
     settings::update_rules(pool, guild_id, channel, patch)
         .await
         .map_err(counting_error)?;
 
+    if topic && !was_topic {
+        ensure_topic(cx, pool, guild_id, channel).await?;
+    }
+
     Ok(())
+}
+
+async fn ensure_topic(
+    cx: &Cx,
+    pool: &sqlx::PgPool,
+    guild_id: i64,
+    channel: i64,
+) -> Result<(), EngagementError> {
+    let application = application_id(cx, guild_id).await?;
+    tasks::ensure_topic_now(
+        pool,
+        application,
+        guild_id.cast_unsigned(),
+        channel.cast_unsigned(),
+    )
+    .await
+    .map_err(counting_error)
+}
+
+pub async fn save_counting_goal(
+    cx: &Cx,
+    form: &GoalForm,
+) -> Result<(), EngagementError> {
+    let guild_id = zayden_guild(cx, &form.guild).await?;
+    let channel = parse_channel(&form.channel_id)?;
+    let pool = db_pool(cx)?;
+
+    let goal = parse_goal(&form.goal)?;
+    let config = settings::set_goal(pool, guild_id, channel, goal)
+        .await
+        .map_err(counting_error)?;
+
+    if config.topic {
+        ensure_topic(cx, pool, guild_id, channel).await?;
+    }
+
+    Ok(())
+}
+
+pub fn parse_goal(raw: &str) -> Result<Option<i64>, EngagementError> {
+    if raw.trim().is_empty() {
+        return Ok(None);
+    }
+
+    whole(raw, EngagementError::CountingGoal)
+        .ok()
+        .filter(|goal| *goal >= 1)
+        .map(Some)
+        .ok_or(EngagementError::CountingGoal)
 }
 
 pub async fn save_counting_mode(
@@ -444,6 +599,16 @@ pub async fn set_counting_count(
     Ok(())
 }
 
+pub(super) fn find_role_in(
+    roles: &[Role],
+    role: u64,
+) -> Result<&Role, EngagementError> {
+    roles
+        .iter()
+        .find(|found| found.id.get() == role)
+        .ok_or(EngagementError::CountingUnknownRole)
+}
+
 pub(super) async fn find_role(
     cx: &Cx,
     guild_id: i64,
@@ -452,14 +617,9 @@ pub(super) async fn find_role(
     let guild = Id::new_checked(guild_id.cast_unsigned())
         .ok_or(EngagementError::Invalid("guild id"))?;
     let http = guild_client(cx, guild_id).await?;
+    let roles = http.roles(guild).await?.model().await?;
 
-    http.roles(guild)
-        .await?
-        .model()
-        .await?
-        .into_iter()
-        .find(|found| found.id.get() == role)
-        .ok_or(EngagementError::CountingUnknownRole)
+    find_role_in(&roles, role).cloned()
 }
 
 // mirrors `zayden_core::is_safe_role` (which takes serenity types)
@@ -485,14 +645,8 @@ pub async fn save_counting_fail_role(
         } else {
             whole(&form.minutes, EngagementError::CountingFailRoleMinutes)?
         };
-        if !guild_admin_context(cx, &form.guild).await?.may_assign_roles {
-            return Err(EngagementError::CountingNeedManageRoles);
-        }
         let role = parse_snowflake("role id", &form.role_id)?;
-        let found = find_role(cx, guild_id, role).await?;
-        if !safe_role(guild_id, &found) {
-            return Err(EngagementError::CountingUnsafeRole);
-        }
+        check_role(cx, &form.guild, guild_id, role).await?;
         (Some(role.cast_signed()), minutes)
     };
 

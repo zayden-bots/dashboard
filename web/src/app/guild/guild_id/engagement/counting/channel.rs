@@ -1,4 +1,5 @@
 use counting::engine::expected;
+use counting::global::GlobalStatus;
 use counting::sequence::Sequence;
 use counting::settings::{ChannelConfig, MAX_BYPASS_ROLES};
 use counting::system::NumberSystem;
@@ -6,6 +7,10 @@ use topcoat::Result;
 use topcoat::context::Cx;
 use topcoat::view::{View, ViewExt, component, view};
 
+use super::automation::{automations, liveboard_form, position_roles};
+use super::goal::goal_form;
+use super::history::history;
+use super::roles::{timeout_form, unique_roles_form};
 use super::{
     BYPASS_ADD_FORM,
     BYPASS_REMOVE_FORM,
@@ -37,11 +42,11 @@ use crate::engagement::{channel_label, role_label};
 
 const ROLES_UNAVAILABLE: &str = "Couldn't reach Discord, so the role list is unavailable and these settings can't be saved right now.";
 
-const fn flag(value: bool) -> &'static str {
+pub(super) const fn flag(value: bool) -> &'static str {
     if value { "true" } else { "false" }
 }
 
-fn role_choices(
+pub(super) fn role_choices(
     page: &CountingPage,
     skip: &[i64],
 ) -> std::result::Result<Vec<SelectOption>, &'static str> {
@@ -84,11 +89,33 @@ pub(super) async fn channel_panel(
             flash(notice: state.notice_for(&section))
             <p class="field-hint">"Changes reach the bot within a minute."</p>
             rules_form(guild_id: guild_id, page: page, config: config, state: state)
+            goal_form(guild_id: guild_id, config: config, state: state)
             mode_form(guild_id: guild_id, config: config, state: state)
             count_form(guild_id: guild_id, page: page, config: config, state: state)
             fail_role_form(guild_id: guild_id, page: page, config: config, state: state)
+            unique_roles_form(
+                guild_id: guild_id,
+                page: page,
+                config: config,
+                state: state
+            )
+            timeout_form(guild_id: guild_id, page: page, config: config, state: state)
             bypass_forms(guild_id: guild_id, page: page, config: config, state: state)
+            automations(guild_id: guild_id, page: page, config: config, state: state)
+            position_roles(
+                guild_id: guild_id,
+                page: page,
+                config: config,
+                state: state
+            )
+            liveboard_form(
+                guild_id: guild_id,
+                page: page,
+                config: config,
+                state: state
+            )
             webhook_form(guild_id: guild_id, page: page, config: config, state: state)
+            history(page: page, config: config)
         </section>
     }
     .boxed())
@@ -119,6 +146,21 @@ async fn rules_form(
     let delete_wrong =
         sent.value("delete_wrong", flag(config.delete_wrong)) == "true";
     let render_math = sent.value("render_math", flag(config.render_math)) == "true";
+    let topic = sent.value("topic", flag(config.topic)) == "true";
+    let easter_eggs = sent.value("easter_eggs", flag(config.easter_eggs)) == "true";
+    let global_listed =
+        sent.value("global_listed", flag(config.global_listed)) == "true";
+    let status = page
+        .rows
+        .iter()
+        .find(|row| row.channel_id == config.channel_id)
+        .map_or(GlobalStatus::Ranked, |row| {
+            GlobalStatus::of(row.run_solo, row.run_no_fail, config.global_listed)
+        });
+    let global_help = format!(
+        "{} Solo runs (consecutive 0) and no-fail runs (checkpoints or a set count) are never ranked.",
+        status.label()
+    );
 
     Ok(view! {
         <form
@@ -194,6 +236,27 @@ async fn rules_form(
                 label: "Reply with an image of math counts",
                 value: render_math,
                 help: Some(render_help)
+            )
+            toggle_row(
+                form: &form,
+                name: "topic",
+                label: "Show next number and goal in the channel topic",
+                value: topic,
+                help: Some("Updated at most every 10 minutes.")
+            )
+            toggle_row(
+                form: &form,
+                name: "easter_eggs",
+                label: "Milestone reactions (69, 100, 1000, palindromes…)",
+                value: easter_eggs,
+                help: Some("Decimal system only.")
+            )
+            toggle_row(
+                form: &form,
+                name: "global_listed",
+                label: "Show this channel on global leaderboards",
+                value: global_listed,
+                help: Some(global_help.as_str())
             )
             save_bar()
         </form>

@@ -21,6 +21,7 @@ use crate::components::data_table::{data_cell, data_row, data_table};
 use crate::components::field_row::{Range, form_summary, select_row, text_row};
 use crate::components::flash::flash;
 use crate::components::pickers::{Channel, channel_options};
+use crate::components::plan_note::plan_note;
 use crate::components::save_bar::save_bar;
 use crate::engagement::counting::CountingPage;
 use crate::engagement::games::CHANNELS_UNAVAILABLE;
@@ -265,6 +266,19 @@ pub(super) async fn saves_section(
             <p class="field-hint">
                 "Members earn a quarter save on their first count each day and can donate whole saves with /counting saves donate. The cap is 1 to 5 saves."
             </p>
+            <p class="field-hint">
+                "Members can buy one save a day for 5,000 coins with /counting saves buy (needs the economy module)."
+            </p>
+            if page.pro {
+                <p class="field-hint">
+                    "Zayden Pro refills server saves to the cap each month."
+                </p>
+            } else {
+                plan_note(
+                    tier: "Pro",
+                    text: "Zayden Pro refills server saves to the cap each month."
+                )
+            }
         </section>
     }
     .boxed())

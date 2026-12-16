@@ -65,6 +65,64 @@ fn every_message_matches_what_the_dashboard_shows() {
 }
 
 #[test]
+fn counting_automation_errors_read_as_the_dashboard_shows_them() {
+    let cases = [
+        (
+            EngagementError::CountingGoal,
+            "the goal must be a whole number of 1 or more, or empty to clear it",
+        ),
+        (
+            EngagementError::CountingGoalBehind,
+            "the goal must be ahead of the current count",
+        ),
+        (EngagementError::CountingRule("Nope.".to_owned()), "Nope."),
+        (
+            EngagementError::CountingRuleN,
+            "the count must be a whole number from 1 to 1000000000",
+        ),
+        (
+            EngagementError::CountingRulesFree,
+            "free servers get 3 automations per channel; Zayden Pro raises that to 25",
+        ),
+        (
+            EngagementError::CountingRulesFull,
+            "a channel can have at most 25 automations",
+        ),
+        (EngagementError::CountingRuleMissing, "that automation no longer exists"),
+        (EngagementError::CountingRuleNeedsRole, "pick a role for that action"),
+        (
+            EngagementError::CountingRuleNeedsText,
+            "enter the message or emoji for that action",
+        ),
+        (
+            EngagementError::CountingTimeout,
+            "timeout settings are out of range: fails 1 to 50, minutes 1 to 43200",
+        ),
+        (EngagementError::CountingTopN, "top must be a whole number from 1 to 25"),
+        (EngagementError::CountingPositionPro, "position roles need Zayden Pro"),
+        (
+            EngagementError::CountingPositionFull,
+            "a channel can have at most 5 position roles",
+        ),
+        (EngagementError::CountingRoleMissing, "that role is no longer set"),
+        (EngagementError::CountingLiveboardPro, "liveboards need Zayden Pro"),
+        (
+            EngagementError::CountingLiveboardAccess,
+            "Zayden can't post in that channel",
+        ),
+        (
+            EngagementError::CountingRoleTooHigh,
+            "that role is above Zayden's highest role or your own, so it can't be assigned",
+        ),
+    ];
+
+    for (error, message) in cases {
+        assert!(!error.is_denied());
+        assert_eq!(error.to_string(), message);
+    }
+}
+
+#[test]
 fn form_shape_errors_name_the_field() {
     assert_eq!(
         EngagementError::UnknownField("extra".to_owned()).to_string(),

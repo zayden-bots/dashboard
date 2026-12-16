@@ -152,6 +152,14 @@ fn action_names_are_distinct_path_segments() {
         "remove-bypass",
         "save-webhook",
         "save-cap",
+        "save-goal",
+        "save-unique-roles",
+        "save-timeout-role",
+        "add-automation",
+        "remove-automation",
+        "add-position-role",
+        "remove-position-role",
+        "save-liveboard",
     ]);
     for names in [arcade_actions(), counting_actions(), discover_actions()] {
         assert_ne!(names.len(), 0);

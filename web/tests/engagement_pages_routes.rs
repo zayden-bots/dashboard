@@ -2890,7 +2890,7 @@ async fn the_counting_page_adds_and_removes_channels_and_enforces_the_free_cap(
 const fn rules_fields<'a>(
     consecutive: &'a str,
     cooldown: &'a str,
-) -> [(&'a str, &'a str); 10] {
+) -> [(&'a str, &'a str); 13] {
     [
         ("guild", "7"),
         ("channel_id", "21"),
@@ -2902,6 +2902,9 @@ const fn rules_fields<'a>(
         ("math", "true"),
         ("delete_wrong", "true"),
         ("render_math", "true"),
+        ("topic", "false"),
+        ("easter_eggs", "true"),
+        ("global_listed", "true"),
     ]
 }
 
@@ -3139,6 +3142,26 @@ async fn the_counting_page_sets_saves_cap_and_bypass_and_fail_roles(
         refused.html
     );
 
+    app.discord.get(
+        "/users/@me",
+        r#"{"accent_color":null,"avatar":null,"banner":null,"bot":true,"discriminator":"0","id":"900","mfa_enabled":false,"username":"Zayden"}"#,
+    );
+    app.discord.get(
+        "/guilds/7/members/900",
+        r#"{"communication_disabled_until":null,"deaf":false,"flags":0,"joined_at":null,"mute":false,"nick":null,"roles":["31"],"user":{"accent_color":null,"avatar":null,"avatar_decoration":null,"avatar_decoration_data":null,"banner":null,"discriminator":"0","id":"900","username":"Zayden"}}"#,
+    );
+
+    let too_high = app
+        .post("/guild/7/counting/save-fail-role", &fail_role("31"), Some(OPERATOR))
+        .await
+        .unwrap();
+    assert_eq!(too_high.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        too_high.html.contains("above Zayden's highest role or your own"),
+        "{}",
+        too_high.html
+    );
+
     let set = app
         .post("/guild/7/counting/save-fail-role", &fail_role("30"), Some(OPERATOR))
         .await
@@ -3326,8 +3349,31 @@ async fn the_counting_page_lists_channel_settings_math_help_and_the_leaderboard(
     counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
 
     let html = app.page("/guild/7/counting").await.unwrap();
-    for text in ["Settings for", "Math input", "Leaderboard", "Save cap"] {
+    for text in [
+        "Settings for",
+        "Math input",
+        "Leaderboard",
+        "Save cap",
+        "Automations",
+        "Position roles",
+        "Liveboard",
+        "Run history",
+        "No finished runs yet.",
+        "Show this channel on global leaderboards",
+        "/counting saves buy",
+    ] {
         assert!(html.contains(text), "{text}: {html}");
+    }
+
+    counting::store::set_count(&pool, 7, 21, Some(5)).await.unwrap();
+    let charted = app.page("/guild/7/counting").await.unwrap();
+    for text in [
+        r#"viewBox="0 0 600 176""#,
+        r#"<rect x="0" y="0" width="598" height="160""#,
+        "Current run: #5",
+        "Recent runs as a table",
+    ] {
+        assert!(charted.contains(text), "{text}: {charted}");
     }
 
     app.pool.close().await;
@@ -3357,4 +3403,441 @@ fn opaque_ids(html: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+const BOT_USER: &str = r#"{"accent_color":null,"avatar":null,"banner":null,"bot":true,"discriminator":"0","id":"900","mfa_enabled":false,"username":"Zayden"}"#;
+
+fn member_with_roles(id: u64, roles: &[&str]) -> String {
+    let roles =
+        roles.iter().map(|r| format!("\"{r}\"")).collect::<Vec<_>>().join(",");
+    format!(
+        r#"{{"communication_disabled_until":null,"deaf":false,"flags":0,"joined_at":null,"mute":false,"nick":null,"roles":[{roles}],"user":{{"accent_color":null,"avatar":null,"avatar_decoration":null,"avatar_decoration_data":null,"banner":null,"discriminator":"0","id":"{id}","username":"u{id}"}}}}"#
+    )
+}
+
+impl Harness {
+    async fn counting_guild(&self, guild: i64, pro: bool) -> TestResult {
+        let id = guild.cast_unsigned();
+        self.mock_free_guild(id);
+        self.guild_directory(id);
+        self.seat_zayden(guild).await?;
+        if pro {
+            self.app
+                .entitlements
+                .grant(EntitlementScope::Guild(id), Tier::Pro, "test", "pro", None)
+                .await?;
+        }
+        Ok(())
+    }
+
+    fn mock_hierarchy(
+        &self,
+        guild: u64,
+        bot_roles: &[&str],
+        invoker_roles: &[&str],
+    ) {
+        self.discord.get("/users/@me", BOT_USER);
+        self.discord.get(
+            &format!("/guilds/{guild}/members/900"),
+            &member_with_roles(900, bot_roles),
+        );
+        self.discord.get(
+            &format!("/guilds/{guild}/members/41"),
+            &member_with_roles(41, invoker_roles),
+        );
+    }
+}
+
+const fn automation_fields<'a>(
+    guild: &'a str,
+    channel: &'a str,
+    trigger: &'a str,
+    n: &'a str,
+    action: &'a str,
+    role: &'a str,
+    content: &'a str,
+) -> [(&'a str, &'a str); 7] {
+    [
+        ("guild", guild),
+        ("channel_id", channel),
+        ("trigger", trigger),
+        ("n", n),
+        ("action", action),
+        ("role_id", role),
+        ("content", content),
+    ]
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn counting_automations_are_added_limited_and_validated(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.counting_guild(7, false).await.unwrap();
+    app.counting_guild(12, true).await.unwrap();
+    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+    counting::settings::add_channel(&pool, 12, 21 + 100, true).await.unwrap();
+    counting::settings::add_channel(&pool, 8, 55, false).await.unwrap();
+    app.mock_hierarchy(12, &["31"], &["31"]);
+
+    let role = app
+        .post_admin(
+            "/guild/12/counting/add-automation",
+            &automation_fields("12", "121", "at", "5", "add_role", "30", ""),
+        )
+        .await
+        .unwrap();
+    assert_eq!(role.status, StatusCode::SEE_OTHER, "{}", role.html);
+    let rules =
+        counting::automation_store::list_rules(&pool, 12, 121).await.unwrap();
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].action, counting::automation::Action::AddRole(30));
+
+    let fail = app
+        .post_admin(
+            "/guild/7/counting/add-automation",
+            &automation_fields("7", "21", "fail", "not a number", "lock", "", ""),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fail.status, StatusCode::SEE_OTHER, "{}", fail.html);
+    let rules = counting::automation_store::list_rules(&pool, 7, 21).await.unwrap();
+    assert_eq!(rules[0].trigger, counting::automation::Trigger::Fail);
+
+    for n in ["10", "20"] {
+        let more = app
+            .post_admin(
+                "/guild/7/counting/add-automation",
+                &automation_fields("7", "21", "at", n, "pin", "", ""),
+            )
+            .await
+            .unwrap();
+        assert_eq!(more.status, StatusCode::SEE_OTHER, "{}", more.html);
+    }
+    let full = app
+        .post_admin(
+            "/guild/7/counting/add-automation",
+            &automation_fields("7", "21", "at", "30", "pin", "", ""),
+        )
+        .await
+        .unwrap();
+    assert_eq!(full.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(full.html.contains("free servers get 3 automations"), "{}", full.html);
+    assert_eq!(
+        counting::automation_store::list_rules(&pool, 7, 21).await.unwrap().len(),
+        3
+    );
+
+    let emoji = app
+        .post_admin(
+            "/guild/12/counting/add-automation",
+            &automation_fields("12", "121", "at", "7", "react", "", "not an emoji"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(emoji.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(emoji.html.contains("single standard emoji"), "{}", emoji.html);
+    assert!(
+        emoji.html.contains(r#"id="counting-automation-add-121-content-error""#),
+        "{}",
+        emoji.html
+    );
+
+    let foreign = app
+        .post_admin(
+            "/guild/7/counting/add-automation",
+            &automation_fields("7", "55", "at", "5", "pin", "", ""),
+        )
+        .await
+        .unwrap();
+    assert_eq!(foreign.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(foreign.html.contains("not on this server's list"), "{}", foreign.html);
+    assert_eq!(
+        counting::automation_store::list_rules(&pool, 8, 55).await.unwrap(),
+        []
+    );
+
+    let unlisted = app
+        .post_admin(
+            "/guild/7/counting/add-automation",
+            &automation_fields("7", "22", "at", "5", "pin", "", ""),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unlisted.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn removing_an_automation_of_another_guild_deletes_nothing(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.counting_guild(7, false).await.unwrap();
+    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+    counting::settings::add_channel(&pool, 8, 55, false).await.unwrap();
+    let rule = counting::automation_store::add_rule(
+        &pool,
+        8,
+        55,
+        counting::automation::Trigger::At(5),
+        &counting::automation::Action::Pin,
+        3,
+    )
+    .await
+    .unwrap()
+    .to_string();
+
+    for channel in ["55", "21"] {
+        let reply = app
+            .post_admin("/guild/7/counting/remove-automation", &[
+                ("guild", "7"),
+                ("channel_id", channel),
+                ("rule_id", &rule),
+            ])
+            .await
+            .unwrap();
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(
+            reply.html.contains("that automation no longer exists"),
+            "{}",
+            reply.html
+        );
+    }
+    assert_eq!(
+        counting::automation_store::list_rules(&pool, 8, 55).await.unwrap().len(),
+        1
+    );
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn position_roles_need_pro_and_schedule_a_sync(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.counting_guild(7, false).await.unwrap();
+    app.counting_guild(12, true).await.unwrap();
+    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+    counting::settings::add_channel(&pool, 12, 121, true).await.unwrap();
+    app.mock_hierarchy(12, &["31"], &["31"]);
+
+    let free = app
+        .post_admin("/guild/7/counting/add-position-role", &[
+            ("guild", "7"),
+            ("channel_id", "21"),
+            ("role_id", "30"),
+            ("top_n", "3"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(free.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(free.html.contains("position roles need Zayden Pro"), "{}", free.html);
+
+    let pro = app
+        .post_admin("/guild/12/counting/add-position-role", &[
+            ("guild", "12"),
+            ("channel_id", "121"),
+            ("role_id", "30"),
+            ("top_n", "3"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(pro.status, StatusCode::SEE_OTHER, "{}", pro.html);
+    let roles = counting::automation_store::list_position_roles(&pool, 12, 121)
+        .await
+        .unwrap();
+    assert_eq!((roles[0].role_id, roles[0].top_n), (30, 3));
+    let due =
+        zayden_app::tasks::ScheduledTasks::next_due(&pool, APP_ID.cast_signed(), &[
+            counting::tasks::SYNC,
+        ])
+        .await
+        .unwrap();
+    assert!(due.is_some());
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn liveboards_need_pro_and_a_channel_of_this_guild(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.counting_guild(7, false).await.unwrap();
+    app.counting_guild(12, true).await.unwrap();
+    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+    counting::settings::add_channel(&pool, 12, 121, true).await.unwrap();
+
+    let free = app
+        .post_admin("/guild/7/counting/save-liveboard", &[
+            ("guild", "7"),
+            ("channel_id", "21"),
+            ("target_channel_id", "22"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(free.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(free.html.contains("liveboards need Zayden Pro"), "{}", free.html);
+
+    let foreign = app
+        .post_admin("/guild/12/counting/save-liveboard", &[
+            ("guild", "12"),
+            ("channel_id", "121"),
+            ("target_channel_id", "999"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(foreign.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        foreign.html.contains("pick a text or announcement channel"),
+        "{}",
+        foreign.html
+    );
+    assert_eq!(
+        counting::automation_store::liveboard(&pool, 121).await.unwrap(),
+        None
+    );
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn role_settings_respect_the_invoker_and_bot_hierarchy(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.counting_guild(12, false).await.unwrap();
+    counting::settings::add_channel(&pool, 12, 121, false).await.unwrap();
+    let form = [
+        ("guild", "12"),
+        ("channel_id", "121"),
+        ("last_counter_role_id", "31"),
+        ("ruiner_role_id", ""),
+    ];
+    let stored = || async {
+        counting::settings::load(&pool, 121)
+            .await
+            .unwrap()
+            .unwrap()
+            .last_counter_role_id
+    };
+
+    app.mock_hierarchy(12, &["31"], &["30"]);
+    let low =
+        app.post_admin("/guild/12/counting/save-unique-roles", &form).await.unwrap();
+    assert_eq!(low.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        low.html.contains("above Zayden's highest role or your own"),
+        "{}",
+        low.html
+    );
+    assert_eq!(stored().await, None);
+
+    app.mock_hierarchy(12, &["31"], &["30", "31"]);
+    let equal =
+        app.post_admin("/guild/12/counting/save-unique-roles", &form).await.unwrap();
+    assert_eq!(
+        equal.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "bot ceiling equals role"
+    );
+
+    app.discord.get("/guilds/12", &guild_json(12, 41));
+    let owner =
+        app.post_admin("/guild/12/counting/save-unique-roles", &form).await.unwrap();
+    assert_eq!(owner.status, StatusCode::UNPROCESSABLE_ENTITY, "bot still too low");
+
+    app.discord.get(
+        "/guilds/12/roles",
+        &list(&[
+            role_json(12, "@everyone", 0),
+            role_json(30, "Member", 1),
+            role_json(31, "Mod", 2),
+            role_json(32, "Bot", 5),
+        ]),
+    );
+    app.mock_hierarchy(12, &["32"], &["30"]);
+    let owner =
+        app.post_admin("/guild/12/counting/save-unique-roles", &form).await.unwrap();
+    assert_eq!(owner.status, StatusCode::SEE_OTHER, "{}", owner.html);
+    assert_eq!(stored().await, Some(31));
+
+    app.discord.get("/guilds/12", &guild_json(12, 1));
+    let again = [("last_counter_role_id", ""), ("ruiner_role_id", "31")];
+    let fields = [("guild", "12"), ("channel_id", "121"), again[0], again[1]];
+    let member = app
+        .post_admin("/guild/12/counting/save-unique-roles", &fields)
+        .await
+        .unwrap();
+    assert_eq!(
+        member.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invoker below role"
+    );
+
+    app.discord.get("/guilds/12/members/41", "{}");
+    let operator = app
+        .post("/guild/12/counting/save-unique-roles", &fields, Some(OPERATOR))
+        .await
+        .unwrap();
+    assert_eq!(operator.status, StatusCode::SEE_OTHER, "{}", operator.html);
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_counting_goal_must_be_ahead_and_can_be_cleared(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.counting_guild(7, false).await.unwrap();
+    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+    counting::store::set_count(&pool, 7, 21, Some(10)).await.unwrap();
+    let goal = |value: &'static str| {
+        [("guild", "7"), ("channel_id", "21"), ("goal", value)]
+    };
+    let stored = || async {
+        counting::settings::load(&pool, 21).await.unwrap().unwrap().goal
+    };
+
+    for behind in ["10", "3"] {
+        let reply = app
+            .post_admin("/guild/7/counting/save-goal", &goal(behind))
+            .await
+            .unwrap();
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(
+            reply.html.contains("the goal must be ahead of the current count"),
+            "{}",
+            reply.html
+        );
+    }
+    assert_eq!(stored().await, None);
+
+    let set =
+        app.post_admin("/guild/7/counting/save-goal", &goal("50")).await.unwrap();
+    assert_eq!(set.status, StatusCode::SEE_OTHER, "{}", set.html);
+    assert_eq!(stored().await, Some(50));
+
+    let cleared =
+        app.post_admin("/guild/7/counting/save-goal", &goal("")).await.unwrap();
+    assert_eq!(cleared.status, StatusCode::SEE_OTHER, "{}", cleared.html);
+    assert_eq!(stored().await, None);
+
+    app.pool.close().await;
 }

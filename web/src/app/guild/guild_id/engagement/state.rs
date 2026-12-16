@@ -125,6 +125,10 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         | EngagementError::CountingUnsafeRole
         | EngagementError::CountingUnknownRole
         | EngagementError::CountingBypassFull
+        | EngagementError::CountingRuleNeedsRole
+        | EngagementError::CountingPositionPro
+        | EngagementError::CountingPositionFull
+        | EngagementError::CountingRoleTooHigh
         | EngagementError::TierRoleTaken
         | EngagementError::TriviaUnsafeRole
         | EngagementError::TriviaRoleOverlap
@@ -133,6 +137,19 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         | EngagementError::CountingWebhookPermission
         | EngagementError::CountingWebhookFailed => Some("enabled"),
         EngagementError::CountingSavesCap => Some("cap"),
+        EngagementError::CountingGoal | EngagementError::CountingGoalBehind => {
+            Some("goal")
+        },
+        EngagementError::CountingRule(_)
+        | EngagementError::CountingRuleNeedsText => Some("content"),
+        EngagementError::CountingRuleN => Some("n"),
+        EngagementError::CountingRulesFree | EngagementError::CountingRulesFull => {
+            Some("trigger")
+        },
+        EngagementError::CountingTimeout => Some("fails"),
+        EngagementError::CountingTopN => Some("top_n"),
+        EngagementError::CountingLiveboardPro
+        | EngagementError::CountingLiveboardAccess => Some("target_channel_id"),
         EngagementError::EmojiAlreadyMapped => Some("emoji"),
         EngagementError::CooldownBelowFloor { label, .. } => {
             Some(if *label == "per-member" {
@@ -154,6 +171,8 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         | EngagementError::Guild(_)
         | EngagementError::Server(_)
         | EngagementError::ImageNotFound
+        | EngagementError::CountingRuleMissing
+        | EngagementError::CountingRoleMissing
         | EngagementError::GuildMismatch => None,
     }
 }

@@ -1,5 +1,9 @@
+mod automation;
 mod channel;
 mod extras;
+mod goal;
+mod history;
+mod roles;
 mod settings;
 
 use topcoat::Result;
@@ -26,22 +30,38 @@ use crate::components::field_row::form_summary;
 use crate::components::flash::flash;
 use crate::engagement::EngagementError;
 use crate::engagement::counting::{
+    AddAutomationForm,
+    AddPositionRoleForm,
     BypassForm,
     CapForm,
     CountForm,
     FailRoleForm,
+    GoalForm,
+    LiveboardForm,
     ModeForm,
+    RemoveAutomationForm,
+    RemovePositionRoleForm,
     RulesForm,
+    TimeoutForm,
+    UniqueRolesForm,
     WebhookForm,
+    add_counting_automation,
     add_counting_bypass,
     add_counting_channel,
+    add_counting_position_role,
     load_counting_page,
+    remove_counting_automation,
     remove_counting_bypass,
     remove_counting_channel,
+    remove_counting_position_role,
     save_counting_cap,
     save_counting_fail_role,
+    save_counting_goal,
+    save_counting_liveboard,
     save_counting_mode,
     save_counting_rules,
+    save_counting_timeout_role,
+    save_counting_unique_roles,
     save_counting_webhook,
     set_counting_count,
 };
@@ -69,6 +89,14 @@ const BYPASS_ADD_FORM: &str = "counting-bypass-add";
 const BYPASS_REMOVE_FORM: &str = "counting-bypass-remove";
 const WEBHOOK_FORM: &str = "counting-webhook";
 const CAP_FORM: &str = "counting-cap";
+const GOAL_FORM: &str = "counting-goal";
+const UNIQUE_ROLES_FORM: &str = "counting-unique-roles";
+const TIMEOUT_FORM: &str = "counting-timeout";
+const AUTOMATION_ADD_FORM: &str = "counting-automation-add";
+const AUTOMATION_REMOVE_FORM: &str = "counting-automation-remove";
+const POSITION_ADD_FORM: &str = "counting-position-add";
+const POSITION_REMOVE_FORM: &str = "counting-position-remove";
+const LIVEBOARD_FORM: &str = "counting-liveboard";
 
 const CHANNEL_FORMS: &[&str] = &[
     RULES_FORM,
@@ -78,6 +106,14 @@ const CHANNEL_FORMS: &[&str] = &[
     BYPASS_ADD_FORM,
     BYPASS_REMOVE_FORM,
     WEBHOOK_FORM,
+    GOAL_FORM,
+    UNIQUE_ROLES_FORM,
+    TIMEOUT_FORM,
+    AUTOMATION_ADD_FORM,
+    AUTOMATION_REMOVE_FORM,
+    POSITION_ADD_FORM,
+    POSITION_REMOVE_FORM,
+    LIVEBOARD_FORM,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -92,6 +128,14 @@ enum CountingAction {
     RemoveBypass,
     SaveWebhook,
     SaveCap,
+    SaveGoal,
+    SaveUniqueRoles,
+    SaveTimeoutRole,
+    AddAutomation,
+    RemoveAutomation,
+    AddPositionRole,
+    RemovePositionRole,
+    SaveLiveboard,
 }
 
 impl FormAction for CountingAction {
@@ -106,6 +150,14 @@ impl FormAction for CountingAction {
         Self::RemoveBypass,
         Self::SaveWebhook,
         Self::SaveCap,
+        Self::SaveGoal,
+        Self::SaveUniqueRoles,
+        Self::SaveTimeoutRole,
+        Self::AddAutomation,
+        Self::RemoveAutomation,
+        Self::AddPositionRole,
+        Self::RemovePositionRole,
+        Self::SaveLiveboard,
     ];
 
     fn name(self) -> &'static str {
@@ -120,6 +172,14 @@ impl FormAction for CountingAction {
             Self::RemoveBypass => "remove-bypass",
             Self::SaveWebhook => "save-webhook",
             Self::SaveCap => "save-cap",
+            Self::SaveGoal => "save-goal",
+            Self::SaveUniqueRoles => "save-unique-roles",
+            Self::SaveTimeoutRole => "save-timeout-role",
+            Self::AddAutomation => "add-automation",
+            Self::RemoveAutomation => "remove-automation",
+            Self::AddPositionRole => "add-position-role",
+            Self::RemovePositionRole => "remove-position-role",
+            Self::SaveLiveboard => "save-liveboard",
         }
     }
 }
@@ -141,6 +201,14 @@ impl CountingAction {
             Self::RemoveBypass => BYPASS_REMOVE_FORM,
             Self::SaveWebhook => WEBHOOK_FORM,
             Self::SaveCap => CAP_FORM,
+            Self::SaveGoal => GOAL_FORM,
+            Self::SaveUniqueRoles => UNIQUE_ROLES_FORM,
+            Self::SaveTimeoutRole => TIMEOUT_FORM,
+            Self::AddAutomation => AUTOMATION_ADD_FORM,
+            Self::RemoveAutomation => AUTOMATION_REMOVE_FORM,
+            Self::AddPositionRole => POSITION_ADD_FORM,
+            Self::RemovePositionRole => POSITION_REMOVE_FORM,
+            Self::SaveLiveboard => LIVEBOARD_FORM,
         }
     }
 
@@ -154,7 +222,15 @@ impl CountingAction {
             | Self::SaveFailRole
             | Self::AddBypass
             | Self::RemoveBypass
-            | Self::SaveWebhook => pairs
+            | Self::SaveWebhook
+            | Self::SaveGoal
+            | Self::SaveUniqueRoles
+            | Self::SaveTimeoutRole
+            | Self::AddAutomation
+            | Self::RemoveAutomation
+            | Self::AddPositionRole
+            | Self::RemovePositionRole
+            | Self::SaveLiveboard => pairs
                 .iter()
                 .find(|(name, _)| name == "channel_id")
                 .and_then(|(_, id)| id.trim().parse::<i64>().ok())
@@ -174,6 +250,14 @@ impl CountingAction {
             Self::RemoveBypass => "Bypass role removed.",
             Self::SaveWebhook => "Webhook setting saved.",
             Self::SaveCap => "Save cap saved.",
+            Self::SaveGoal => "Goal saved.",
+            Self::SaveUniqueRoles => "Roles saved.",
+            Self::SaveTimeoutRole => "Timeout role saved.",
+            Self::AddAutomation => "Automation added.",
+            Self::RemoveAutomation => "Automation removed.",
+            Self::AddPositionRole => "Position role added.",
+            Self::RemovePositionRole => "Position role removed.",
+            Self::SaveLiveboard => "Liveboard saved. It appears within a minute.",
         }
     }
 }
@@ -273,6 +357,46 @@ async fn save(
             let form = CapForm::from_pairs(pairs)?;
             form.ensure_path_guild(guild_id)?;
             save_counting_cap(cx, &form).await
+        },
+        CountingAction::SaveGoal => {
+            let form = GoalForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            save_counting_goal(cx, &form).await
+        },
+        CountingAction::SaveUniqueRoles => {
+            let form = UniqueRolesForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            save_counting_unique_roles(cx, &form).await
+        },
+        CountingAction::SaveTimeoutRole => {
+            let form = TimeoutForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            save_counting_timeout_role(cx, &form).await
+        },
+        CountingAction::AddAutomation => {
+            let form = AddAutomationForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            add_counting_automation(cx, &form).await
+        },
+        CountingAction::RemoveAutomation => {
+            let form = RemoveAutomationForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            remove_counting_automation(cx, &form).await
+        },
+        CountingAction::AddPositionRole => {
+            let form = AddPositionRoleForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            add_counting_position_role(cx, &form).await
+        },
+        CountingAction::RemovePositionRole => {
+            let form = RemovePositionRoleForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            remove_counting_position_role(cx, &form).await
+        },
+        CountingAction::SaveLiveboard => {
+            let form = LiveboardForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            save_counting_liveboard(cx, &form).await
         },
     }
 }
