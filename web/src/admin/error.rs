@@ -78,6 +78,7 @@ impl From<party::PartyError> for AdminError {
             | party::PartyError::ReportCooldown
             | party::PartyError::NotStaff
             | party::PartyError::InvalidAnswer
+            | party::PartyError::CustomNeedsReview
             | party::PartyError::InvalidRevealSecs
             | party::PartyError::TooManyTiers
             | party::PartyError::TierRoleTaken

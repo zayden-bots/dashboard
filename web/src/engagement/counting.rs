@@ -139,7 +139,26 @@ fn counting_error(error: CountingError) -> EngagementError {
         | CountingError::NotEnoughSaves
         | CountingError::GuildSavesFull
         | CountingError::MathRender(_)
-        | CountingError::Graphics(_)) => server_err(other),
+        | CountingError::Graphics(_)
+        | CountingError::RoleTooHigh
+        | CountingError::InvalidRule(_)
+        | CountingError::RuleMissing(_)
+        | CountingError::RuleLimitFree
+        | CountingError::RuleLimit
+        | CountingError::RuleNotFound
+        | CountingError::NotifyLimit
+        | CountingError::NotifyChannelFull
+        | CountingError::NotifyBehind
+        | CountingError::NotifyTooFrequent
+        | CountingError::NotifyDuplicate
+        | CountingError::NotifyNotFound
+        | CountingError::GoalBehind
+        | CountingError::InvalidTimeoutRole
+        | CountingError::NeedManagePermissions
+        | CountingError::LiveboardNeedsPro
+        | CountingError::LiveboardNoAccess
+        | CountingError::PositionRolesNeedPro
+        | CountingError::PositionRoleLimit) => server_err(other),
     }
 }
 
@@ -362,6 +381,8 @@ pub async fn save_counting_rules(
             EngagementError::CountingCheckpoint,
         )?),
         render_math: Some(flag(&form.render_math)?),
+        topic: None,
+        easter_eggs: None,
     };
 
     settings::update_rules(pool, guild_id, channel, patch)

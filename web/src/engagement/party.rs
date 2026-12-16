@@ -129,6 +129,7 @@ pub(super) fn party_error(
         },
         other @ (PartyError::Database(_)
         | PartyError::Changed
+        | PartyError::CustomNeedsReview
         | PartyError::UnknownValue { .. }
         | PartyError::Seed { .. }
         | PartyError::Discord(_)
