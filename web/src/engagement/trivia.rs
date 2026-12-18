@@ -6,10 +6,11 @@ use topcoat::context::Cx;
 use twilight_model::id::Id;
 use zayden_app::applications::Slot;
 
-use super::counting::{find_role, flag, safe_role};
+use super::counting::flag;
 use super::error::EngagementError;
 use super::form::form_args;
 use super::party::{PartyView, resolve_seat};
+use super::roles::{find_role, safe_role};
 use crate::auth::{
     ChannelInfo,
     RoleInfo,

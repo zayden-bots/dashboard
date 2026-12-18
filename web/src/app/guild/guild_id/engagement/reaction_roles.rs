@@ -13,6 +13,7 @@ use super::header::page_header;
 use super::state::{Done, PageState, rerender, settle};
 use crate::app::guild::guild_id::guild_id;
 use crate::auth::{ChannelInfo, RoleInfo};
+use crate::components::badge::{BadgeVariant, badge};
 use crate::components::button::{ButtonSize, ButtonVariant, button_variants};
 use crate::components::confirm_dialog::confirm_dialog;
 use crate::components::data_table::{data_cell, data_row, data_table};
@@ -331,7 +332,9 @@ async fn list_section(
                             guild_id: guild_id,
                             mapping: mapping,
                             channels: &page.channels,
-                            roles: &page.roles
+                            roles: &page.roles,
+                            unsafe_roles: &page.unsafe_roles,
+                            roles_known: page.roles_known
                         )
                     }
                 )
@@ -355,9 +358,19 @@ async fn mapping_row(
     mapping: &ReactionRoleInfo,
     channels: &[ChannelInfo],
     roles: &[RoleInfo],
+    unsafe_roles: &[RoleInfo],
+    roles_known: bool,
 ) -> Result<impl View> {
     let channel = channel_label(channels, &mapping.channel_id);
-    let role = role_label(roles, &mapping.role_id);
+    let is_unsafe = unsafe_roles.iter().any(|role| role.id == mapping.role_id);
+    let role = if is_unsafe {
+        role_label(unsafe_roles, &mapping.role_id)
+    } else {
+        role_label(roles, &mapping.role_id)
+    };
+    let missing = roles_known
+        && !is_unsafe
+        && !roles.iter().any(|role| role.id == mapping.role_id);
     let link = message_link(guild_id, &mapping.channel_id, &mapping.message_id);
     let action = form_action(guild_id, PAGE, RoleAction::Remove);
     let emoji_name = custom_emoji_name(&mapping.emoji)
@@ -396,7 +409,23 @@ async fn mapping_row(
                     </span>,
                 }
             )
-            data_cell(label: "Role", (role.as_str()))
+            data_cell(
+                label: "Role",
+                (role.as_str())
+                if is_unsafe {
+                    <div class="mt-1">
+                        badge(
+                            variant: BadgeVariant::Destructive,
+                            "Not granted: this role has elevated permissions"
+                        )
+                    </div>
+                }
+                if missing {
+                    <div class="mt-1">
+                        badge(variant: BadgeVariant::Outline, "Role not found")
+                    </div>
+                }
+            )
             data_cell(
                 label: "Message",
                 <a

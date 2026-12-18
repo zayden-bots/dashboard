@@ -365,7 +365,7 @@ fn config(zayden_id: u64) -> BotConfig {
         auto_leave: false,
         error_log_webhook: None,
         normal_log_webhook: None,
-        flaresolverr_url: None,
+        cf_proxy_url: None,
         deadlock_api_key: None,
         youtube_cookies: None,
         palworld_paldex_url: None,

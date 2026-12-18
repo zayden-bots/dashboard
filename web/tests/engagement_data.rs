@@ -46,7 +46,13 @@ use web::engagement::greetings::{
     save_greeting_cooldowns,
     save_greeting_messages,
 };
-use web::engagement::levels::get_leaderboard;
+use web::engagement::levels::{
+    BlockedChannelForm,
+    add_blocked_channel,
+    get_leaderboard,
+    load_blocked_channels,
+    remove_blocked_channel,
+};
 use web::engagement::reaction_roles::{
     AddReactionRoleForm,
     RemoveReactionRoleForm,
@@ -242,6 +248,26 @@ fn role_json(id: u64, name: &str, position: i64) -> String {
     )
 }
 
+fn role_with(
+    id: u64,
+    name: &str,
+    managed: bool,
+    permissions: u64,
+    position: i64,
+) -> String {
+    format!(
+        r#"{{"color":0,"colors":{{"primary_color":0}},"hoist":false,"id":"{id}","managed":{managed},"mentionable":false,"name":"{name}","permissions":"{permissions}","position":{position},"flags":0}}"#
+    )
+}
+
+fn member_json(id: u64, roles: &[u64]) -> String {
+    let roles =
+        roles.iter().map(|r| format!("\"{r}\"")).collect::<Vec<_>>().join(",");
+    format!(
+        r#"{{"communication_disabled_until":null,"deaf":false,"flags":0,"joined_at":null,"mute":false,"nick":null,"roles":[{roles}],"user":{{"accent_color":null,"avatar":null,"avatar_decoration":null,"avatar_decoration_data":null,"banner":null,"discriminator":"0","id":"{id}","username":"u{id}"}}}}"#
+    )
+}
+
 fn message_json(id: u64, channel: u64) -> String {
     format!(
         r#"{{"attachments":[],"author":{},"channel_id":"{channel}","content":"","edited_timestamp":null,"embeds":[],"id":"{id}","mention_everyone":false,"mention_roles":[],"mentions":[],"pinned":false,"timestamp":"2020-01-01T00:00:00.000000+00:00","tts":false,"type":0}}"#,
@@ -375,6 +401,24 @@ async fn rr_page(cx: &Cx) -> Result<String> {
     }))
 }
 
+#[route(GET "/test/rr/unsafe/{guild}")]
+async fn rr_unsafe(cx: &Cx) -> Result<String> {
+    let guild: &str = guild(cx);
+    Ok(render(load_reaction_roles_page(cx, guild).await, |page| {
+        let names = |roles: &[web::auth::RoleInfo]| {
+            let mut names: Vec<_> = roles.iter().map(|r| r.name.clone()).collect();
+            names.sort();
+            names.join(",")
+        };
+        format!(
+            "known {}; assignable {}; unassignable {}",
+            page.roles_known,
+            names(&page.roles),
+            names(&page.unsafe_roles)
+        )
+    }))
+}
+
 #[route(POST "/test/rr/{action}")]
 async fn rr_post(
     cx: &Cx,
@@ -391,6 +435,34 @@ async fn rr_post(
             Err(e) => shown(&e.to_string()),
         },
         other => other.to_owned(),
+    })
+}
+
+#[route(GET "/test/blocked/page/{guild}")]
+async fn blocked_page(cx: &Cx) -> Result<String> {
+    let guild: &str = guild(cx);
+    Ok(render(load_blocked_channels(cx, guild).await, |view| {
+        format!(
+            "blocked {}; channels {}",
+            view.blocked.join(","),
+            view.channels.len()
+        )
+    }))
+}
+
+#[route(POST "/test/blocked/{action}")]
+async fn blocked_post(
+    cx: &Cx,
+    Form(pairs): Form<Vec<(String, String)>>,
+) -> Result<String> {
+    let action: &str = action(cx);
+    Ok(match BlockedChannelForm::from_pairs(pairs) {
+        Err(e) => shown(&e.to_string()),
+        Ok(form) => match action {
+            "add" => done(add_blocked_channel(cx, &form).await),
+            "remove" => done(remove_blocked_channel(cx, &form).await),
+            other => other.to_owned(),
+        },
     })
 }
 
@@ -473,7 +545,7 @@ fn config() -> BotConfig {
         auto_leave: false,
         error_log_webhook: None,
         normal_log_webhook: None,
-        flaresolverr_url: None,
+        cf_proxy_url: None,
         deadlock_api_key: None,
         youtube_cookies: None,
         palworld_paldex_url: None,
@@ -513,7 +585,11 @@ async fn seed_guilds(cache: &UserGuildsCache) {
         .insert(
             41,
             Arc::from([
-                user_guild(7, "Guild 7", Permissions::MANAGE_GUILD),
+                user_guild(
+                    7,
+                    "Guild 7",
+                    Permissions::MANAGE_GUILD | Permissions::MANAGE_ROLES,
+                ),
                 user_guild(11, "Guild 11", Permissions::MANAGE_GUILD),
                 user_guild(12, "Guild 12", Permissions::ADMINISTRATOR),
             ]),
@@ -595,6 +671,9 @@ async fn harness(pool: PgPool) -> TestResult<Harness> {
         .route(rr_list)
         .route(rr_page)
         .route(rr_post)
+        .route(rr_unsafe)
+        .route(blocked_page)
+        .route(blocked_post)
         .route(greetings_view)
         .route(greetings_page)
         .route(greetings_post);
@@ -712,6 +791,37 @@ impl Harness {
         )
         .fetch_all(&self.pool)
         .await?)
+    }
+
+    /// Roles 30/31 are plain, 32 outranks them, 33 can manage roles and 34 is
+    /// an integration role. The bot and member 41 hold the given roles.
+    fn hierarchy(&self, guild: u64, bot_roles: &[u64], member_roles: &[u64]) {
+        self.discord.get(
+            &format!("/guilds/{guild}/roles"),
+            &list(&[
+                role_json(guild, "@everyone", 0),
+                role_json(30, "Member", 1),
+                role_json(31, "Mod", 2),
+                role_json(32, "Boss", 5),
+                role_with(33, "Elevated", false, 1 << 28, 1),
+                role_with(34, "Bot", true, 0, 1),
+            ]),
+        );
+        self.discord.get(
+            "/users/@me",
+            &format!(
+                r#"{{"accent_color":null,"avatar":null,"banner":null,"bot":true,"discriminator":"0","id":"{APP_ID}","mfa_enabled":false,"username":"Zayden"}}"#
+            ),
+        );
+        self.discord.get(
+            &format!("/guilds/{guild}/members/{APP_ID}"),
+            &member_json(APP_ID, bot_roles),
+        );
+        self.discord.get(
+            &format!("/guilds/{guild}/members/41"),
+            &member_json(41, member_roles),
+        );
+        self.discord.get(&format!("/guilds/{guild}"), &guild_json(guild, 1));
     }
 
     fn guild_directory(&self, guild: u64) {
@@ -1069,6 +1179,7 @@ async fn adding_a_mapping_validates_before_anything_is_sent_to_discord(
 ) {
     let app = harness(pool).await.unwrap();
     app.guild_directory(7);
+    app.hierarchy(7, &[32], &[32]);
 
     let add = |channel: &'static str,
                message: &'static str,
@@ -1165,6 +1276,7 @@ async fn adding_a_mapping_posts_a_panel_or_uses_the_message_and_seeds_the_reacti
 ) {
     let app = harness(pool).await.unwrap();
     app.guild_directory(7);
+    app.hierarchy(7, &[32], &[32]);
     app.discord.reply("POST", "/channels/20/messages", 200, &message_json(555, 20));
     app.discord.get("/channels/20/messages/555", &message_json(555, 20));
     app.discord.reply(
@@ -1238,6 +1350,148 @@ async fn adding_a_mapping_posts_a_panel_or_uses_the_message_and_seeds_the_reacti
 
     let listed = app.admin("/test/rr/list/7").await.unwrap();
     assert_eq!(listed, "20/555/31/<:a:5> 20/555/30/\u{2705} 20/555/30/\u{1f525}");
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn adding_a_mapping_refuses_roles_the_member_may_not_hand_out(pool: PgPool) {
+    let app = harness(pool).await.unwrap();
+    app.guild_directory(7);
+    app.guild_directory(11);
+    app.seed_guild(7).await.unwrap();
+
+    let add = |guild: &'static str, role: &'static str| {
+        let app = &app;
+        async move {
+            app.admin_post("/test/rr/add", &[
+                ("guild", guild),
+                ("channel_id", "20"),
+                ("message_id", ""),
+                ("role_id", role),
+                ("emoji", "\u{2705}"),
+            ])
+            .await
+            .unwrap()
+        }
+    };
+
+    assert_eq!(
+        add("11", "30").await,
+        shown("You need Manage Roles to set up reaction roles.")
+    );
+
+    app.hierarchy(7, &[32], &[32]);
+    for role in ["33", "34"] {
+        assert_eq!(
+            add("7", role).await,
+            shown("This role has elevated permissions and can't be self-assigned.")
+        );
+    }
+
+    app.hierarchy(7, &[30], &[32]);
+    assert_eq!(
+        add("7", "31").await,
+        shown("This role is above the bot's highest role.")
+    );
+    assert_eq!(
+        add("7", "32").await,
+        shown("This role is above the bot's highest role.")
+    );
+
+    app.hierarchy(7, &[32], &[30]);
+    assert_eq!(add("7", "31").await, shown("This role is above your highest role."));
+
+    assert_eq!(app.discord.count("POST", "/"), 0);
+    assert_eq!(app.discord.count("PUT", "/"), 0);
+    assert_eq!(app.mappings(7).await.unwrap().len(), 0);
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_reaction_role_page_offers_only_roles_the_bot_may_grant(pool: PgPool) {
+    let app = harness(pool).await.unwrap();
+    app.guild_directory(7);
+    app.hierarchy(7, &[32], &[32]);
+
+    assert_eq!(
+        app.admin("/test/rr/unsafe/7").await.unwrap(),
+        "known true; assignable Boss,Member,Mod; unassignable @everyone,Bot,Elevated"
+    );
+
+    app.discord.reply("GET", "/guilds/7/roles", 500, "{}");
+    assert_eq!(
+        app.admin("/test/rr/unsafe/7").await.unwrap(),
+        "known false; assignable ; unassignable "
+    );
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn no_xp_channels_are_added_listed_removed_and_capped(pool: PgPool) {
+    let app = harness(pool).await.unwrap();
+    app.guild_directory(7);
+
+    let post = |action: &'static str, channel: &'static str| {
+        let app = &app;
+        async move {
+            app.admin_post(&format!("/test/blocked/{action}"), &[
+                ("guild", "7"),
+                ("channel_id", channel),
+            ])
+            .await
+            .unwrap()
+        }
+    };
+
+    assert_eq!(
+        app.admin("/test/blocked/page/7").await.unwrap(),
+        "blocked ; channels 3"
+    );
+
+    assert_eq!(post("add", "20").await, "ok");
+    assert_eq!(post("add", " 21 ").await, "ok");
+    assert_eq!(
+        app.admin("/test/blocked/page/7").await.unwrap(),
+        "blocked 20,21; channels 3"
+    );
+    assert_eq!(post("add", "20").await, shown("That channel is already excluded."));
+    assert_eq!(post("add", "99").await, shown("that channel is not in this server"));
+    assert_eq!(post("add", "x").await, shown("invalid channel id"));
+    assert_eq!(::levels::blocked::list(&app.pool, 7).await.unwrap(), [20, 21]);
+
+    assert_eq!(post("remove", "20").await, "ok");
+    assert_eq!(post("remove", "20").await, shown("That channel isn't excluded."));
+    assert_eq!(post("remove", "0").await, shown("invalid channel id"));
+    assert_eq!(::levels::blocked::list(&app.pool, 7).await.unwrap(), [21]);
+
+    for id in 1000..1049 {
+        assert!(::levels::blocked::add(&app.pool, 7, id).await.unwrap());
+    }
+    assert_eq!(
+        post("add", "22").await,
+        shown("You can exclude at most 50 channels.")
+    );
+
+    let hits = app.discord.total();
+    assert_eq!(
+        app.post(
+            "/test/blocked/add",
+            &[("guild", "7"), ("channel_id", "22")],
+            Some(MEMBER)
+        )
+        .await
+        .unwrap(),
+        shown("forbidden")
+    );
+    assert_eq!(
+        app.post(
+            "/test/blocked/remove",
+            &[("guild", "7"), ("channel_id", "21")],
+            None
+        )
+        .await
+        .unwrap(),
+        shown("unauthenticated")
+    );
+    assert_eq!(::levels::blocked::list(&app.pool, 7).await.unwrap().len(), 50);
+    assert_eq!(app.discord.total(), hits);
 }
 
 fn default_view(

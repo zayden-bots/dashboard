@@ -198,6 +198,20 @@ pub enum EngagementError {
     TriviaRoleOverlap,
     #[error("you need the Manage Roles permission to set trivia roles")]
     TriviaNeedManageRoles,
+    #[error("You need Manage Roles to set up reaction roles.")]
+    RoleNeedManageRoles,
+    #[error("This role has elevated permissions and can't be self-assigned.")]
+    RoleUnsafe,
+    #[error("This role is above the bot's highest role.")]
+    RoleAboveBot,
+    #[error("This role is above your highest role.")]
+    RoleAboveMember,
+    #[error("That channel is already excluded.")]
+    BlockedChannelListed,
+    #[error("You can exclude at most 50 channels.")]
+    BlockedChannelsFull,
+    #[error("That channel isn't excluded.")]
+    BlockedChannelMissing,
 }
 
 impl EngagementError {
@@ -281,7 +295,14 @@ impl EngagementError {
             | Self::TierRoleTaken
             | Self::TriviaUnsafeRole
             | Self::TriviaRoleOverlap
-            | Self::TriviaNeedManageRoles => false,
+            | Self::TriviaNeedManageRoles
+            | Self::RoleNeedManageRoles
+            | Self::RoleUnsafe
+            | Self::RoleAboveBot
+            | Self::RoleAboveMember
+            | Self::BlockedChannelListed
+            | Self::BlockedChannelsFull
+            | Self::BlockedChannelMissing => false,
         }
     }
 
@@ -356,5 +377,16 @@ impl From<greetings::GreetingsError> for EngagementError {
 impl From<reaction_roles::ReactionRoleError> for EngagementError {
     fn from(e: reaction_roles::ReactionRoleError) -> Self {
         server_err(e)
+    }
+}
+
+impl From<levels::LevelsError> for EngagementError {
+    fn from(e: levels::LevelsError) -> Self {
+        match e {
+            levels::LevelsError::BlockedChannelsFull => Self::BlockedChannelsFull,
+            other @ (levels::LevelsError::Discord(_)
+            | levels::LevelsError::Database(_)
+            | levels::LevelsError::Internal(_)) => server_err(other),
+        }
     }
 }

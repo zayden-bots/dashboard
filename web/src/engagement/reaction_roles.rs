@@ -14,6 +14,7 @@ use super::dto::ReactionRoleInfo;
 use super::error::EngagementError;
 use super::form::form_args;
 use super::parse::{guild_ref, parse_snowflake, usable_id};
+use super::roles::{check_role, safe_role};
 use crate::auth::{
     ChannelInfo,
     GuildIds,
@@ -22,7 +23,6 @@ use crate::auth::{
     db_pool,
     guild_client,
     list_guild_channels,
-    list_guild_roles,
 };
 
 form_args! {
@@ -38,6 +38,8 @@ pub struct ReactionRolesPage {
     pub mappings: Vec<ReactionRoleInfo>,
     pub channels: Vec<ChannelInfo>,
     pub roles: Vec<RoleInfo>,
+    pub unsafe_roles: Vec<RoleInfo>,
+    pub roles_known: bool,
 }
 
 fn request_reaction(
@@ -102,17 +104,55 @@ pub async fn list_reaction_roles(
         .collect())
 }
 
-/// The mappings plus the guild's channels and roles for the pickers and the
-/// table. A failed channel or role listing reads as an empty one.
+struct GuildRoles {
+    assignable: Vec<RoleInfo>,
+    unassignable: Vec<RoleInfo>,
+}
+
+async fn load_roles(cx: &Cx, guild_id: i64) -> Option<GuildRoles> {
+    let guild = Id::new_checked(guild_id.cast_unsigned())?;
+    let http = guild_client(cx, guild_id).await.ok()?;
+    let mut roles = http.roles(guild).await.ok()?.model().await.ok()?;
+    roles.sort_by_key(|role| std::cmp::Reverse(role.position));
+
+    let (assignable, unassignable) = roles
+        .iter()
+        .map(|role| {
+            (safe_role(guild_id, role), RoleInfo {
+                id: role.id.to_string(),
+                name: role.name.clone(),
+                color: role.colors.primary_color,
+            })
+        })
+        .partition::<Vec<_>, _>(|(safe, _)| *safe);
+
+    Some(GuildRoles {
+        assignable: assignable.into_iter().map(|(_, role)| role).collect(),
+        unassignable: unassignable.into_iter().map(|(_, role)| role).collect(),
+    })
+}
+
+/// The mappings plus the guild's channels and assignable roles for the pickers
+/// and the table. A failed channel or role listing reads as an empty one.
 pub async fn load_reaction_roles_page(
     cx: &Cx,
     guild: &str,
 ) -> Result<ReactionRolesPage, EngagementError> {
+    let guild_id = admin_guild_id(cx, guild).await?;
     let mappings = list_reaction_roles(cx, guild).await?;
     let channels = list_guild_channels(cx, guild).await.unwrap_or_default();
-    let roles = list_guild_roles(cx, guild).await.unwrap_or_default();
+    let roles = load_roles(cx, guild_id).await;
+    let roles_known = roles.is_some();
+    let GuildRoles { assignable, unassignable } = roles
+        .unwrap_or(GuildRoles { assignable: Vec::new(), unassignable: Vec::new() });
 
-    Ok(ReactionRolesPage { mappings, channels, roles })
+    Ok(ReactionRolesPage {
+        mappings,
+        channels,
+        roles: assignable,
+        unsafe_roles: unassignable,
+        roles_known,
+    })
 }
 
 /// Maps an emoji on a message to a role. A blank message id posts a new panel
@@ -136,6 +176,8 @@ pub async fn add_reaction_role(
         .role(Some(role.cast_signed()))
         .ensure_in(cx, guild_id)
         .await?;
+
+    check_role(cx, &form.guild, guild_id, role).await?;
 
     let role = usable_id("role", role)?.get();
     let channel =

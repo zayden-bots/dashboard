@@ -26,6 +26,7 @@ honeypot = { workspace = true }
 hosting = { workspace = true }
 jiff = { workspace = true, features = ["std"] }
 jiff-sqlx = { workspace = true, features = ["postgres"] }
+levels = { workspace = true }
 moka = { workspace = true, features = ["future"] }
 oauth2 = { workspace = true }
 party = { workspace = true }

@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "accounts"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "async-trait",
  "jiff 1.1.1",
@@ -96,7 +96,7 @@ dependencies = [
 [[package]]
 name = "ai"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "async-openai",
  "async-trait",
@@ -159,7 +159,7 @@ dependencies = [
 [[package]]
 name = "arcade"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "async-trait",
  "jiff 1.1.1",
@@ -320,6 +320,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
+name = "bigdecimal"
+version = "0.4.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fa3f3d8cbf4dffcfe4991de61d012bef509a409ecbe9dd41049bfe32b4d4653"
+dependencies = [
+ "autocfg",
+ "libm",
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -339,9 +352,9 @@ dependencies = [
 
 [[package]]
 name = "block-buffer"
-version = "0.12.2"
+version = "0.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0f73270c90b44a606fe795a9343b4dcdde2ba004e100a2657480afc6c70dfd7"
+checksum = "43e7eabd7bc4da18c621ff9b7b3c6709f373bc4894616cdc37a72d4cf98b5e88"
 dependencies = [
  "hybrid-array",
 ]
@@ -452,9 +465,9 @@ dependencies = [
 
 [[package]]
 name = "cc"
-version = "1.14.0"
+version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2c83b047f9bcb5587644e37662f4d130495e397921920a78a9f7508bb9f9fc9"
+checksum = "6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915"
 dependencies = [
  "find-msvc-tools",
  "jobserver",
@@ -591,14 +604,16 @@ checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 [[package]]
 name = "counting"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "async-trait",
+ "gambling",
  "jiff 1.1.1",
  "latex-rust",
  "moka",
  "num-rational",
  "num-traits",
+ "regex",
  "serde",
  "serde_json",
  "serenity",
@@ -846,7 +861,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 [[package]]
 name = "deadlock"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "async-trait",
  "deadlock-api",
@@ -949,7 +964,7 @@ dependencies = [
 [[package]]
 name = "destiny2"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "async-trait",
  "bungie-api",
@@ -983,7 +998,7 @@ version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
 dependencies = [
- "block-buffer 0.12.2",
+ "block-buffer 0.12.3",
  "const-oid",
  "crypto-common 0.2.2",
  "ctutils",
@@ -992,7 +1007,7 @@ dependencies = [
 [[package]]
 name = "discover"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "async-trait",
  "jiff 1.1.1",
@@ -1422,10 +1437,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "gambling"
+version = "1.0.0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
+dependencies = [
+ "async-trait",
+ "bigdecimal",
+ "futures",
+ "jiff 1.1.1",
+ "jiff-cron",
+ "jiff-sqlx",
+ "levels",
+ "rand 0.10.5",
+ "rand_distr",
+ "regex",
+ "serde",
+ "serenity",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "zayden-core",
+]
+
+[[package]]
 name = "generator"
-version = "0.8.15"
+version = "0.8.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa83ebf2cebe8c974e052e120d354ccfd167556e0530602579f1ade5c2fae4b9"
+checksum = "9fea034181078c31c063a33da129bf8e36b8f9fbcf1441f5136e9c627a4c99a4"
 dependencies = [
  "libc",
  "log",
@@ -1529,7 +1567,7 @@ dependencies = [
 [[package]]
 name = "greetings"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "async-trait",
  "rand 0.10.5",
@@ -1672,7 +1710,7 @@ dependencies = [
 [[package]]
 name = "honeypot"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "async-trait",
  "moderation",
@@ -1688,7 +1726,7 @@ dependencies = [
 [[package]]
 name = "hosting"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "async-trait",
  "jiff 1.1.1",
@@ -1884,9 +1922,9 @@ dependencies = [
 
 [[package]]
 name = "icu_locale"
-version = "2.4.0"
+version = "2.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe8fa57bcddc15cb921582ee5259c5b77da39f946f188ca5213fad24d9241236"
+checksum = "0493e48731671e9a251b8d5555e337c451088dfb08e179543e45bd28d6983d4d"
 dependencies = [
  "icu_collections",
  "icu_locale_core",
@@ -1913,9 +1951,9 @@ dependencies = [
 
 [[package]]
 name = "icu_locale_data"
-version = "2.4.0"
+version = "2.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a64014dac577a11d8d2cee48517c73c1984bd72ab11031e934269bd3cefb2ad9"
+checksum = "52956d2a1d20a9ce7777efbadbc199782dae77bac8638597fee58a4e50382f1d"
 
 [[package]]
 name = "icu_locale_fallback"
@@ -2049,9 +2087,9 @@ dependencies = [
 
 [[package]]
 name = "inventory"
-version = "0.3.26"
+version = "0.3.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f6a34cdc93c0207f6866c9d06c997c5d1dba66f39aac2866d351f5911f67da1"
+checksum = "5e1441be27a32db5bbd5cc938e6f105fb6b3b89a00b89640c85faed43d1287fe"
 dependencies = [
  "rustversion",
 ]
@@ -2273,9 +2311,9 @@ dependencies = [
 
 [[package]]
 name = "kurbo"
-version = "0.13.1"
+version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b60dfc32f652b926df6192e55525b16d186c69d47876c3ead4da5cc9f8450e2"
+checksum = "d81955189231c3ba88324091588384f55ff31b2b651958892675a852cc0237ed"
 dependencies = [
  "arrayvec",
  "euclid",
@@ -2310,10 +2348,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "levels"
+version = "1.0.0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
+dependencies = [
+ "async-trait",
+ "jiff 1.1.1",
+ "jiff-sqlx",
+ "moka",
+ "rand 0.10.5",
+ "serenity",
+ "sqlx",
+ "thiserror 2.0.21",
+ "tracing",
+ "zayden-app",
+ "zayden-core",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+
+[[package]]
+name = "libm"
+version = "0.2.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "libredox"
@@ -2538,12 +2600,13 @@ dependencies = [
 [[package]]
 name = "moderation"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "async-trait",
  "jiff 1.1.1",
  "serenity",
  "sqlx",
+ "zayden-app",
  "zayden-core",
 ]
 
@@ -2614,6 +2677,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "num-bigint"
+version = "0.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
+dependencies = [
+ "num-integer",
+ "num-traits",
+]
+
+[[package]]
 name = "num-conv"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2645,6 +2718,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
+ "libm",
 ]
 
 [[package]]
@@ -2766,7 +2840,7 @@ dependencies = [
 [[package]]
 name = "party"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "ai",
  "async-trait",
@@ -2790,11 +2864,10 @@ dependencies = [
 [[package]]
 name = "patreon"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "async-trait",
  "ego-tree",
- "futures",
  "hmac 0.13.0",
  "jiff 1.1.1",
  "jiff-cron",
@@ -3204,6 +3277,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
+name = "rand_distr"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4d431c2703ccf129de4d45253c03f49ebb22b97d6ad79ee3ecfc7e3f4862c1d8"
+dependencies = [
+ "num-traits",
+ "rand 0.10.5",
+]
+
+[[package]]
 name = "rand_pcg"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3242,11 +3325,12 @@ dependencies = [
 [[package]]
 name = "reaction-roles"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "async-trait",
  "serenity",
  "sqlx",
+ "tracing",
  "zayden-core",
 ]
 
@@ -3584,7 +3668,7 @@ checksum = "9d6a5ee0111f29595ffb95fc780133e0761a4482075b081b45b35a75aa526078"
 [[package]]
 name = "schema"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/schema#d0a3802740cb219e9d75770cb21b8895d92e7881"
+source = "git+https://github.com/zayden-bots/schema#83f00b4935a77bb1762b32a635dda81c85511614"
 dependencies = [
  "sqlx",
 ]
@@ -4028,6 +4112,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08f9787cc5aff062567dea2205f8ae37a617b04342633ab4f74944858ea6072"
 dependencies = [
  "base64 0.22.1",
+ "bigdecimal",
  "bytes",
  "cfg-if",
  "crc",
@@ -4102,6 +4187,7 @@ version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19eeb93b96eb10a3a59dfb436f3daf87d2fc41168ed9e9dc153ec8257dd6a761"
 dependencies = [
+ "bigdecimal",
  "bitflags",
  "byteorder",
  "bytes",
@@ -4130,6 +4216,7 @@ checksum = "b0e9e02f764a1fe640eeefc8eb33eeddd274204654ec9f2db8ff851a1dee2364"
 dependencies = [
  "atoi",
  "base64 0.22.1",
+ "bigdecimal",
  "bitflags",
  "byteorder",
  "crc",
@@ -4145,6 +4232,7 @@ dependencies = [
  "log",
  "md-5",
  "memchr",
+ "num-bigint",
  "rand 0.10.5",
  "serde",
  "serde_json",
@@ -4267,13 +4355,14 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "suggestions"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "async-trait",
  "futures",
  "serenity",
  "sqlx",
  "tracing",
+ "zayden-app",
  "zayden-core",
 ]
 
@@ -4396,7 +4485,7 @@ dependencies = [
 [[package]]
 name = "ticket"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "ai",
  "async-trait",
@@ -4622,9 +4711,9 @@ dependencies = [
 
 [[package]]
 name = "toml_edit"
-version = "0.25.21+spec-1.1.0"
+version = "0.25.22+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "88497dab46de5bf343ec66b05c251e48c6213f3e9170c70a70a823f7abe886a4"
+checksum = "6b9e2f174230a9e221833335599d494f42b5888d57ba05bad4ea1eea52708a79"
 dependencies = [
  "indexmap",
  "toml_datetime",
@@ -5615,6 +5704,7 @@ dependencies = [
  "http-body-util",
  "jiff 1.1.1",
  "jiff-sqlx",
+ "levels",
  "md-5",
  "moka",
  "oauth2",
@@ -5937,10 +6027,9 @@ dependencies = [
 [[package]]
 name = "youtube"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/modules#8f8f53d8975e3d40ea593eb8d1e216c9f20627d0"
+source = "git+https://github.com/zayden-bots/modules#403dbc8ff0de5a5e158a9a10b428f69e47b59855"
 dependencies = [
  "async-trait",
- "futures",
  "hmac 0.13.0",
  "jiff 1.1.1",
  "jiff-cron",
@@ -5963,7 +6052,7 @@ dependencies = [
 [[package]]
 name = "zayden-app"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/platform#af2e8bb7e8be70bac52960d0c468c325da2e2ae5"
+source = "git+https://github.com/zayden-bots/platform#bd4dd4da73a91d0f9d98cfef24c3668412d90a5d"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -5987,11 +6076,12 @@ dependencies = [
 [[package]]
 name = "zayden-core"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/platform#af2e8bb7e8be70bac52960d0c468c325da2e2ae5"
+source = "git+https://github.com/zayden-bots/platform#bd4dd4da73a91d0f9d98cfef24c3668412d90a5d"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
  "dashmap",
+ "futures",
  "jiff 1.1.1",
  "jiff-cron",
  "metrics",
@@ -6011,7 +6101,7 @@ dependencies = [
 [[package]]
 name = "zayden-graphics"
 version = "1.0.0"
-source = "git+https://github.com/zayden-bots/platform#af2e8bb7e8be70bac52960d0c468c325da2e2ae5"
+source = "git+https://github.com/zayden-bots/platform#bd4dd4da73a91d0f9d98cfef24c3668412d90a5d"
 dependencies = [
  "png",
  "resvg",

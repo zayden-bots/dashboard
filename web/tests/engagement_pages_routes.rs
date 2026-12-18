@@ -54,7 +54,13 @@ use web::app::guild::guild_id::engagement::{
 use web::auth::{ChannelInfo, SessionUser};
 use web::components::brand::LOGO;
 use web::document::{PENDING_SUBMIT, STYLESHEET};
-use web::state::{DiscordState, SessionIdentity, SessionUsersCache, WebState};
+use web::state::{
+    DiscordState,
+    SessionIdentity,
+    SessionUsersCache,
+    UserGuildsCache,
+    WebState,
+};
 use zayden_app::config::BotConfig;
 use zayden_app::entitlement::{EntitlementScope, Tier};
 use zayden_app::state::AppState as ZaydenAppState;
@@ -328,7 +334,7 @@ fn config() -> BotConfig {
         auto_leave: false,
         error_log_webhook: None,
         normal_log_webhook: None,
-        flaresolverr_url: None,
+        cf_proxy_url: None,
         deadlock_api_key: None,
         youtube_cookies: None,
         palworld_paldex_url: None,
@@ -372,6 +378,7 @@ async fn test_pool(
 
 struct Harness {
     router: Router,
+    user_guilds: UserGuildsCache,
     pool: PgPool,
     discord: Discord,
     app: Arc<ZaydenAppState>,
@@ -409,10 +416,11 @@ fn web_state(pool: PgPool) -> TestResult<(WebState, Discord, Arc<ZaydenAppState>
 
 fn harness_without_database(pool: PgPool) -> TestResult<Harness> {
     let (state, discord, app) = web_state(pool.clone())?;
+    let user_guilds = state.discord.user_guilds.clone();
     let base =
         web::router().assets(AssetBundle::load_dir(bundle_dir()?)?).with(state);
 
-    Ok(Harness { router: base.build(), pool, discord, app })
+    Ok(Harness { router: base.build(), user_guilds, pool, discord, app })
 }
 
 async fn harness(
@@ -459,10 +467,11 @@ async fn harness(
     .execute(&pool)
     .await?;
 
+    let user_guilds = state.discord.user_guilds.clone();
     let base =
         web::router().assets(AssetBundle::load_dir(bundle_dir()?)?).with(state);
 
-    Ok(Harness { router: extra(base).build(), pool, discord, app })
+    Ok(Harness { router: extra(base).build(), user_guilds, pool, discord, app })
 }
 
 impl Harness {
@@ -1148,6 +1157,65 @@ fn summary_start(form: &str, outcome: &str) -> String {
     ))
 }
 
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_levels_page_excludes_and_restores_channels(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.guild_directory(7);
+
+    let post = |action: &'static str, channel: &'static str| {
+        let app = &app;
+        async move {
+            app.post(
+                &format!("/guild/7/levels/{action}"),
+                &[("guild", "7"), ("channel_id", channel)],
+                Some(ADMIN),
+            )
+            .await
+            .unwrap()
+        }
+    };
+
+    let empty = app.page("/guild/7/levels").await.unwrap();
+    assert!(empty.contains("No-XP channels"), "{empty}");
+    assert!(empty.contains("Changes reach the bot within a minute."), "{empty}");
+
+    let added = post("add-blocked-channel", "21").await;
+    assert_eq!(added.status, StatusCode::SEE_OTHER);
+    assert_eq!(added.location.as_deref(), Some("/guild/7/levels#no-xp-channels"));
+    assert_eq!(levels::blocked::list(&pool, 7).await.unwrap(), [21]);
+    let listed = app.follow(&added).await.unwrap();
+    assert!(listed.html.contains("#chat"), "{}", listed.html);
+    assert!(!listed.html.contains(r#"<option value="21">"#), "{}", listed.html);
+
+    let again = post("add-blocked-channel", "21").await;
+    assert_eq!(again.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        again.html.contains("That channel is already excluded."),
+        "{}",
+        again.html
+    );
+
+    let removed = post("remove-blocked-channel", "21").await;
+    assert_eq!(removed.status, StatusCode::SEE_OTHER);
+    assert_eq!(levels::blocked::list(&pool, 7).await.unwrap(), Vec::<i64>::new());
+
+    let missing = post("remove-blocked-channel", "21").await;
+    assert_eq!(missing.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        missing.html.contains("That channel isn&#39;t excluded.")
+            || missing.html.contains("That channel isn't excluded."),
+        "{}",
+        missing.html
+    );
+
+    let bogus = post("nope", "21").await;
+    assert_eq!(bogus.status, StatusCode::NOT_FOUND);
+}
+
 const RR_ADD: &str = "/guild/7/reaction-roles/add";
 const RR_REMOVE: &str = "/guild/7/reaction-roles/remove";
 const RR_ENTRY: &str = r#"data-label="Channel" role="rowheader""#;
@@ -1238,6 +1306,27 @@ async fn the_reaction_role_page_lists_mappings_and_adds_and_removes_them(
     assert!(!empty.contains("data-table"), "{empty}");
     assert!(!empty.contains(r#"role="alert""#), "{empty}");
 
+    app.user_guilds
+        .insert(
+            41,
+            Arc::from([guild(
+                7,
+                "Guild 7",
+                Permissions::MANAGE_GUILD | Permissions::MANAGE_ROLES,
+            )]),
+        )
+        .await;
+    app.discord.get(
+        "/guilds/7/roles",
+        &list(&[
+            role_json(7, "@everyone", 0),
+            role_json(30, "Member", 1),
+            role_json(31, "Mod", 2),
+            role_json(32, "Boss", 5),
+        ]),
+    );
+    app.mock_free_guild(7);
+    app.mock_hierarchy(7, &["32"], &["32"]);
     app.discord.reply("POST", "/channels/20/messages", 200, &message_json(555, 20));
     app.discord.get("/channels/20/messages/555", &message_json(555, 20));
     app.discord.reply(
@@ -1408,11 +1497,43 @@ async fn the_reaction_role_page_lists_mappings_and_adds_and_removes_them(
         "{listed}"
     );
     assert!(
-        canonical(&listed).contains(&canonical(&format!(
-            r#"<td class="{TD}" role="cell" data-label="Role">@unknown (98)</td>"#
-        ))),
+        listed.contains("@unknown (98)") && count(&listed, "Role not found") == 1,
         "{listed}"
     );
+    assert!(!listed.contains("Not granted"), "{listed}");
+
+    app.discord.get(
+        "/guilds/7/roles",
+        &list(&[
+            role_json(7, "@everyone", 0),
+            role_json(30, "Member", 1),
+            role_json(31, "Mod", 2),
+            role_json(32, "Boss", 5),
+            role_with(33, "Elevated", false, "268435456"),
+        ]),
+    );
+    app.seed_mapping(7, 20, 2, 33, "\u{1f525}").await.unwrap();
+    let flagged = app.page("/guild/7/reaction-roles").await.unwrap();
+    assert!(
+        flagged.contains("@Elevated")
+            && count(&flagged, "Not granted: this role has elevated permissions")
+                == 1,
+        "{flagged}"
+    );
+    assert!(!flagged.contains(r#"<option value="33">"#), "{flagged}");
+    app.post(
+        RR_REMOVE,
+        &[
+            ("guild", "7"),
+            ("channel_id", "20"),
+            ("message_id", "2"),
+            ("emoji", "\u{1f525}"),
+        ],
+        Some(ADMIN),
+    )
+    .await
+    .unwrap();
+    assert_eq!(app.mappings(7).await.unwrap().len(), 3);
     assert!(!listed.contains(r#"role="alert""#), "{listed}");
 
     let remove =

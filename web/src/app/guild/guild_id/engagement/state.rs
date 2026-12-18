@@ -110,7 +110,10 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         | EngagementError::TextChannel
         | EngagementError::PieChannelsFull
         | EngagementError::CountingChannelsFree
-        | EngagementError::CountingChannelsFull => Some("channel_id"),
+        | EngagementError::CountingChannelsFull
+        | EngagementError::BlockedChannelListed
+        | EngagementError::BlockedChannelsFull
+        | EngagementError::BlockedChannelMissing => Some("channel_id"),
         EngagementError::PieRate => Some("rate"),
         EngagementError::CountingConsecutive => Some("consecutive"),
         EngagementError::CountingCooldown => Some("cooldown"),
@@ -132,7 +135,11 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         | EngagementError::TierRoleTaken
         | EngagementError::TriviaUnsafeRole
         | EngagementError::TriviaRoleOverlap
-        | EngagementError::TriviaNeedManageRoles => Some("role_id"),
+        | EngagementError::TriviaNeedManageRoles
+        | EngagementError::RoleNeedManageRoles
+        | EngagementError::RoleUnsafe
+        | EngagementError::RoleAboveBot
+        | EngagementError::RoleAboveMember => Some("role_id"),
         EngagementError::CountingWebhookPro
         | EngagementError::CountingWebhookPermission
         | EngagementError::CountingWebhookFailed => Some("enabled"),

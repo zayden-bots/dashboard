@@ -1,19 +1,13 @@
-use counting::roles::below;
 use counting::settings::{self, TimeoutRole, UniqueRoleKind};
 use topcoat::context::Cx;
 
-use super::{counting_error, find_role_in, safe_role, whole};
-use crate::auth::{
-    GuildAccess,
-    current_user_id,
-    db_pool,
-    guild_admin_context,
-    guild_client,
-};
+use super::{counting_error, whole};
+use crate::auth::db_pool;
 use crate::engagement::error::EngagementError;
 use crate::engagement::form::form_args;
 use crate::engagement::games::{parse_channel, zayden_guild};
 use crate::engagement::parse::parse_snowflake;
+use crate::engagement::roles as shared;
 
 form_args! {
     UniqueRolesForm { guild, channel_id, last_counter_role_id, ruiner_role_id }
@@ -27,67 +21,26 @@ const DEFAULT_FAILS: i64 = 3;
 const DEFAULT_WINDOW_MINUTES: i64 = 1440;
 const DEFAULT_MINUTES: i64 = 60;
 
-fn position_i16(position: i64, fallback: i16) -> i16 {
-    i16::try_from(position).unwrap_or(fallback)
-}
-
-#[must_use]
-pub fn ceiling(member_roles: &[u64], roles: &[(u64, i64)]) -> i16 {
-    member_roles
-        .iter()
-        .filter_map(|id| roles.iter().find(|(role, _)| role == id))
-        .map(|(_, position)| position_i16(*position, i16::MIN))
-        .max()
-        .unwrap_or(0)
-}
-
 pub(super) async fn check_role(
     cx: &Cx,
     guild: &str,
     guild_id: i64,
     role: u64,
 ) -> Result<(), EngagementError> {
-    let context = guild_admin_context(cx, guild).await?;
-    if !context.may_assign_roles {
-        return Err(EngagementError::CountingNeedManageRoles);
-    }
-
-    let http = guild_client(cx, guild_id).await?;
-    let guild_ref = twilight_model::id::Id::new_checked(guild_id.cast_unsigned())
-        .ok_or(EngagementError::Invalid("guild id"))?;
-    let all = http.roles(guild_ref).await?.model().await?;
-
-    let found = find_role_in(&all, role)?;
-    if !safe_role(guild_id, found) {
-        return Err(EngagementError::CountingUnsafeRole);
-    }
-    let target = position_i16(found.position, i16::MAX);
-    let positions: Vec<(u64, i64)> =
-        all.iter().map(|r| (r.id.get(), r.position)).collect();
-
-    let bot = http.current_user().await?.model().await?;
-    let bot_member = http.guild_member(guild_ref, bot.id).await?.model().await?;
-    let bot_roles: Vec<u64> = bot_member.roles.iter().map(|id| id.get()).collect();
-    if !below(target, ceiling(&bot_roles, &positions)) {
-        return Err(EngagementError::CountingRoleTooHigh);
-    }
-
-    if context.access == GuildAccess::Member {
-        let owner = http.guild(guild_ref).await?.model().await?.owner_id;
-        let user = current_user_id(cx).await?.cast_unsigned();
-        if owner.get() != user {
-            let user_ref = twilight_model::id::Id::new_checked(user)
-                .ok_or(EngagementError::Invalid("user id"))?;
-            let member =
-                http.guild_member(guild_ref, user_ref).await?.model().await?;
-            let roles: Vec<u64> = member.roles.iter().map(|id| id.get()).collect();
-            if !below(target, ceiling(&roles, &positions)) {
-                return Err(EngagementError::CountingRoleTooHigh);
-            }
+    shared::check_role(cx, guild, guild_id, role).await.map_err(|error| {
+        if matches!(error, EngagementError::RoleNeedManageRoles) {
+            EngagementError::CountingNeedManageRoles
+        } else if matches!(error, EngagementError::RoleUnsafe) {
+            EngagementError::CountingUnsafeRole
+        } else if matches!(
+            error,
+            EngagementError::RoleAboveBot | EngagementError::RoleAboveMember
+        ) {
+            EngagementError::CountingRoleTooHigh
+        } else {
+            error
         }
-    }
-
-    Ok(())
+    })
 }
 
 fn optional_role(raw: &str) -> Result<Option<u64>, EngagementError> {

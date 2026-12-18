@@ -13,10 +13,8 @@ use counting::{CountingError, tasks};
 use topcoat::context::Cx;
 use twilight_http::error::ErrorType;
 use twilight_http::request::AuditLogReason;
-use twilight_model::guild::Role;
 use twilight_model::id::Id;
 use zayden_app::applications::Slot;
-use zayden_core::ELEVATED_PERMISSIONS;
 
 mod automation;
 mod filters;
@@ -50,7 +48,6 @@ use self::roles::check_role;
 pub use self::roles::{
     TimeoutForm,
     UniqueRolesForm,
-    ceiling,
     parse_timeout,
     save_counting_timeout_role,
     save_counting_unique_roles,
@@ -65,6 +62,8 @@ use super::games::{
     zayden_present,
 };
 use super::parse::parse_snowflake;
+pub use super::roles::ceiling;
+use super::roles::find_role;
 use crate::auth::{
     ChannelInfo,
     RoleInfo,
@@ -618,36 +617,6 @@ pub async fn set_counting_count(
         .map_err(counting_error)?;
 
     Ok(())
-}
-
-pub(super) fn find_role_in(
-    roles: &[Role],
-    role: u64,
-) -> Result<&Role, EngagementError> {
-    roles
-        .iter()
-        .find(|found| found.id.get() == role)
-        .ok_or(EngagementError::CountingUnknownRole)
-}
-
-pub(super) async fn find_role(
-    cx: &Cx,
-    guild_id: i64,
-    role: u64,
-) -> Result<Role, EngagementError> {
-    let guild = Id::new_checked(guild_id.cast_unsigned())
-        .ok_or(EngagementError::Invalid("guild id"))?;
-    let http = guild_client(cx, guild_id).await?;
-    let roles = http.roles(guild).await?.model().await?;
-
-    find_role_in(&roles, role).cloned()
-}
-
-// mirrors `zayden_core::is_safe_role` (which takes serenity types)
-pub(super) const fn safe_role(guild_id: i64, role: &Role) -> bool {
-    role.id.get() != guild_id.cast_unsigned()
-        && !role.managed
-        && role.permissions.bits() & ELEVATED_PERMISSIONS.bits() == 0
 }
 
 pub async fn save_counting_fail_role(
