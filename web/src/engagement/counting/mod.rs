@@ -275,7 +275,7 @@ fn bounded_or(
     if raw.trim().is_empty() { Ok(empty) } else { bounded(raw, field) }
 }
 
-fn flag(raw: &str) -> Result<bool, EngagementError> {
+pub(super) fn flag(raw: &str) -> Result<bool, EngagementError> {
     match raw {
         "true" => Ok(true),
         "false" => Ok(false),

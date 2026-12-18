@@ -18,6 +18,7 @@ use crate::components::field_row::{
     form_summary,
     select_row,
     text_row,
+    toggle_row,
 };
 use crate::components::pagination::{
     pagination,
@@ -79,6 +80,10 @@ pub(super) async fn trivia_settings_section(
         .collect();
     let stored_channel =
         settings.review_channel_id.map_or_default(|id| id.to_string());
+    let stored_review_correct =
+        if settings.review_correct { "true" } else { "false" };
+    let review_correct =
+        sent.value("review_correct", stored_review_correct) == "true";
     let stored_weekly = settings.weekly_role_id.map_or_default(|id| id.to_string());
     let stored_monthly =
         settings.monthly_role_id.map_or_default(|id| id.to_string());
@@ -155,6 +160,16 @@ pub(super) async fn trivia_settings_section(
                     ),
                     error: sent.error("review_channel_id"),
                     empty: "Off"
+                )
+                toggle_row(
+                    form: TRIVIA_FORM,
+                    name: "review_correct",
+                    label: "Post auto-correct answers",
+                    value: review_correct,
+                    help: Some(
+                        "Also sends every answer that is marked correct automatically to the staff review channel as it comes in, so it can be logged before the round ends.",
+                    ),
+                    error: sent.error("review_correct")
                 )
                 select_row(
                     form: TRIVIA_FORM,

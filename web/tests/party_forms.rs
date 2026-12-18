@@ -11,6 +11,7 @@ use web::engagement::party::{
     PromptRefForm,
     slot_rating,
 };
+use web::engagement::trivia::TriviaForm;
 use zayden_app::applications::Slot;
 
 fn pairs(items: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -34,6 +35,21 @@ fn trivia_pairs(choices: [&str; 4], answer: &str) -> Vec<(String, String)> {
         ("choice_4", fourth),
         ("answer", answer),
     ])
+}
+
+#[test]
+fn trivia_form_carries_review_correct() {
+    let form = TriviaForm::from_pairs(pairs(&[
+        ("guild", "7"),
+        ("bot", "zayden"),
+        ("reveal_secs", "30"),
+        ("review_channel_id", ""),
+        ("review_correct", "true"),
+        ("weekly_role_id", ""),
+        ("monthly_role_id", ""),
+    ]))
+    .unwrap();
+    assert_eq!(form.review_correct, "true");
 }
 
 #[test]

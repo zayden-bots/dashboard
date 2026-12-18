@@ -6,7 +6,7 @@ use topcoat::context::Cx;
 use twilight_model::id::Id;
 use zayden_app::applications::Slot;
 
-use super::counting::{find_role, safe_role};
+use super::counting::{find_role, flag, safe_role};
 use super::error::EngagementError;
 use super::form::form_args;
 use super::party::{PartyView, resolve_seat};
@@ -24,7 +24,7 @@ use crate::auth::{
 use crate::guild::seat::{self, SeatView};
 
 form_args! {
-    TriviaForm { guild, bot, reveal_secs, review_channel_id, weekly_role_id, monthly_role_id }
+    TriviaForm { guild, bot, reveal_secs, review_channel_id, review_correct, weekly_role_id, monthly_role_id }
 }
 
 form_args! {
@@ -205,6 +205,7 @@ pub async fn save_trivia(cx: &Cx, form: &TriviaForm) -> Result<(), EngagementErr
     let settings = TriviaSettings {
         reveal_secs: parse_reveal_secs(&form.reveal_secs)?,
         review_channel_id: parse_optional_id(&form.review_channel_id, "channel")?,
+        review_correct: flag(&form.review_correct)?,
         weekly_role_id: parse_optional_id(&form.weekly_role_id, "role")?,
         monthly_role_id: parse_optional_id(&form.monthly_role_id, "role")?,
     };
