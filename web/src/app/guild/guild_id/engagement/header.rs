@@ -1,7 +1,6 @@
 use topcoat::Result;
 use topcoat::context::Cx;
 use topcoat::view::{Child, View, ViewExt, attributes, component, view};
-use zayden_app::applications::Slot;
 use zayden_app::modules::{self, Backing};
 
 use super::state::{Done, Failure, settle};
@@ -12,6 +11,7 @@ use crate::engagement::EngagementError;
 use crate::form::fold;
 use crate::guild::GuildError;
 use crate::guild::modules::{list_guild_modules, set_module_enabled};
+use crate::guild::seat::{selected_slot, with_bot};
 
 pub(super) const MODULE_FORM: &str = "module";
 
@@ -32,7 +32,7 @@ async fn module_state(
     module_id: &str,
 ) -> Option<ModuleState> {
     let backing = modules::find(module_id)?.backing;
-    let views = list_guild_modules(cx, guild_id, Slot::Zayden).await.ok()?;
+    let views = list_guild_modules(cx, guild_id, selected_slot(cx)).await.ok()?;
     let enabled = views.into_iter().find(|view| view.id == module_id)?.enabled;
 
     Some(match (backing, enabled) {
@@ -57,6 +57,7 @@ pub(super) async fn page_header(
         None => None,
     };
     let switch_label = format!("{title} module");
+    let switch = switch.map(|action| with_bot(action.to_owned(), selected_slot(cx)));
 
     Ok(view! {
         <div class="page-header">
@@ -77,7 +78,7 @@ pub(super) async fn page_header(
                     )
                 }
             </div>
-            match (module, switch) {
+            match (module, switch.as_deref()) {
                 (Some(ModuleState::Switch(on)), Some(action)) => <form
                     class="flex flex-wrap items-center gap-2"
                     method="post"
@@ -138,10 +139,11 @@ pub(super) async fn switch_module(
     page: String,
     pairs: Vec<(String, String)>,
 ) -> Result<Failure> {
+    let slot = selected_slot(cx);
     let values = pairs.clone();
     let (result, enabled) = match requested(pairs, guild_id) {
         Ok(enabled) => (
-            set_module_enabled(cx, guild_id, Slot::Zayden, module_id, enabled)
+            set_module_enabled(cx, guild_id, slot, module_id, enabled)
                 .await
                 .map_err(EngagementError::from),
             enabled,
@@ -151,7 +153,7 @@ pub(super) async fn switch_module(
     let message = format!("{label} turned {}.", if enabled { "on" } else { "off" });
 
     settle(cx, MODULE_FORM, values, result, &Done {
-        page,
+        page: with_bot(page, slot),
         section: None,
         message: &message,
     })

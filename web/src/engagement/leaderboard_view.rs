@@ -86,7 +86,7 @@ impl LeaderboardView {
         if self.page > 1 {
             "No more entries on this page."
         } else if self.global {
-            "No one has earned global XP yet."
+            "No one has earned XP in any server yet."
         } else {
             "No one has chatted here yet - the board fills as members talk."
         }

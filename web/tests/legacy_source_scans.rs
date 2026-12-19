@@ -100,8 +100,8 @@ fn the_leaderboard_fetches_one_row_past_the_page() {
     let server = squeezed(&read("src/engagement/levels.rs"));
 
     assert!(server.contains("let limit = PAGE_SIZE + 1;"));
-    assert!(server.contains("LIMIT $1 OFFSET $2"));
     assert!(server.contains("LIMIT $2 OFFSET $3"));
+    assert!(server.contains("LIMIT $3 OFFSET $4"));
     assert!(
         !server.contains("LIMIT 10"),
         "a fixed LIMIT 10 cannot tell a full page from the last"

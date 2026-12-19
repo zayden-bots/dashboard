@@ -148,7 +148,7 @@ async fn levels_page(
             page_header(
                 guild_id: guild_id,
                 title: "Levels",
-                "Message-XP rankings. Switch between this server and the global board."
+                "Message-XP rankings. Switch between this server and the global board, which adds up XP from every server."
             )
             flash(notice: state.top_notice())
             blocked_section(guild_id: guild_id, state: state)

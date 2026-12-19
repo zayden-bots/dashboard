@@ -1,5 +1,4 @@
 use topcoat::context::Cx;
-use zayden_app::applications::Slot;
 
 use super::display::TEXT_KINDS;
 use super::error::EngagementError;
@@ -37,7 +36,7 @@ pub async fn zayden_present(
     cx: &Cx,
     guild_id: i64,
 ) -> Result<bool, EngagementError> {
-    Ok(seat::seat(app_state(cx)?, guild_id, Slot::Zayden).await?.present)
+    Ok(seat::seat(app_state(cx)?, guild_id, seat::ZAYDEN_ONLY).await?.present)
 }
 
 pub async fn zayden_guild(cx: &Cx, guild: &str) -> Result<i64, EngagementError> {

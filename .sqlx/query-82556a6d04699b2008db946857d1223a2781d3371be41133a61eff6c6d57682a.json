@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO level_carryover (slot, user_id, total_xp, message_count) VALUES ('zayden', 1001, $1, 7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "82556a6d04699b2008db946857d1223a2781d3371be41133a61eff6c6d57682a"
+}

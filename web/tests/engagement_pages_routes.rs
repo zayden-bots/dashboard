@@ -61,6 +61,7 @@ use web::state::{
     UserGuildsCache,
     WebState,
 };
+use zayden_app::applications::Slot;
 use zayden_app::config::BotConfig;
 use zayden_app::entitlement::{EntitlementScope, Tier};
 use zayden_app::state::AppState as ZaydenAppState;
@@ -791,6 +792,34 @@ fn load_error(title: &str, message: &str) -> String {
     )
 }
 
+fn total_xp(level: i32, xp: i32) -> i64 {
+    (0..level).map(|k| i64::from(::levels::level_up_xp(k))).sum::<i64>()
+        + i64::from(xp)
+}
+
+async fn seed_guild_level(
+    pool: &PgPool,
+    guild: i64,
+    user: i64,
+    level: i32,
+    xp: i32,
+    messages: i64,
+) -> TestResult {
+    sqlx::query!(
+        "INSERT INTO guild_levels (slot, guild_id, user_id, total_xp, xp, level, message_count) \
+         VALUES ('zayden', $1, $2, $3, $4, $5, $6)",
+        guild,
+        user,
+        total_xp(level, xp),
+        xp,
+        level,
+        messages
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 const FORBIDDEN: &str = "You need Manage Server in this server to open this page.";
 const NOT_A_SERVER: &str = "That address doesn't name a Discord server.";
 
@@ -806,7 +835,7 @@ async fn the_levels_page_pages_the_board_by_links_and_names_members_from_discord
     assert!(empty.contains(&title(LEVELS_TITLE)), "{empty}");
     assert!(
         empty.contains(
-            r#"<div class="page-header"><div><h1>Levels</h1><p class="page-lead">Message-XP rankings. Switch between this server and the global board.</p></div></div><div class="flash-region" role="status"></div>"#
+            r#"<div class="page-header"><div><h1>Levels</h1><p class="page-lead">Message-XP rankings. Switch between this server and the global board, which adds up XP from every server.</p></div></div><div class="flash-region" role="status"></div>"#
         ),
         "{empty}"
     );
@@ -825,7 +854,7 @@ async fn the_levels_page_pages_the_board_by_links_and_names_members_from_discord
     assert!(
         empty.contains(&empty_board(
             "No one on the board yet",
-            "No one has earned global XP yet."
+            "No one has earned XP in any server yet."
         )),
         "{empty}"
     );
@@ -836,37 +865,19 @@ async fn the_levels_page_pages_the_board_by_links_and_names_members_from_discord
         app.seed_user(1000 + i).await.unwrap();
     }
     for i in 0..12_i64 {
-        sqlx::query!(
-            "INSERT INTO guild_levels (guild_id, user_id, xp, level, message_count) \
-             VALUES (7, $1, $2, $3, $4)",
-            1000 + i,
-            100 - i32::try_from(i).unwrap(),
-            20 - i32::try_from(i).unwrap(),
-            50 + i
-        )
-        .execute(&app.pool)
-        .await
-        .unwrap();
+        let level = 20 - i32::try_from(i).unwrap();
+        let xp = 100 - i32::try_from(i).unwrap();
+        seed_guild_level(&app.pool, 7, 1000 + i, level, xp, 50 + i).await.unwrap();
     }
+    seed_guild_level(&app.pool, 9, 1012, 90, 5000, 1).await.unwrap();
     sqlx::query!(
-        "INSERT INTO guild_levels (guild_id, user_id, xp, level, message_count) \
-         VALUES (9, 1012, 5000, 90, 1)"
+        "INSERT INTO level_carryover (slot, user_id, total_xp, message_count) \
+         VALUES ('zayden', 1001, $1, 7)",
+        total_xp(40, 10) - total_xp(19, 99)
     )
     .execute(&app.pool)
     .await
     .unwrap();
-    for (user, level, xp, messages) in [(1001_i64, 40, 10, 7), (1000, 40, 30, 8)] {
-        sqlx::query!(
-            "INSERT INTO levels (user_id, xp, level, message_count) VALUES ($1, $2, $3, $4)",
-            user,
-            xp,
-            level,
-            messages
-        )
-        .execute(&app.pool)
-        .await
-        .unwrap();
-    }
     app.discord.get(
         "/users/1000",
         &user_json(1000, "alice", Some("Alice A"), Some(AVATAR)),
@@ -1025,25 +1036,51 @@ async fn the_levels_page_pages_the_board_by_links_and_names_members_from_discord
     assert!(
         canonical_world.contains(&canonical(&row(
             1,
-            &avatar(1000, AVATAR),
-            "Alice A",
-            40,
-            30,
-            8
+            PLACEHOLDER,
+            "User 1012",
+            90,
+            5000,
+            1
         ))),
         "{world}"
     );
     assert!(
-        canonical_world.contains(&canonical(&row(2, PLACEHOLDER, "bob", 40, 10, 7))),
+        canonical_world.contains(&canonical(&row(
+            2,
+            PLACEHOLDER,
+            "bob",
+            40,
+            10,
+            58
+        ))),
         "{world}"
     );
-    assert_eq!(count(&canonical_world, ENTRY), 2, "{world}");
+    assert!(
+        canonical_world.contains(&canonical(&row(
+            3,
+            &avatar(1000, AVATAR),
+            "Alice A",
+            20,
+            100,
+            50
+        ))),
+        "{world}"
+    );
+    assert_eq!(count(&canonical_world, ENTRY), 10, "{world}");
     assert!(
         canonical_world
             .contains(&canonical(&board_head("Global leaderboard, page 1"))),
         "{world}"
     );
-    assert!(!world.contains(r#"aria-label="pagination""#), "{world}");
+    assert!(
+        canonical_world.contains(&canonical(&pager(
+            None,
+            1,
+            "/guild/7/levels?scope=global",
+            Some("/guild/7/levels?scope=global&amp;page=2")
+        ))),
+        "{world}"
+    );
 
     let lenient = app.page("/guild/7/levels?scope=weird&page=-4").await.unwrap();
     let canonical_lenient = canonical(&lenient);
@@ -1057,19 +1094,33 @@ async fn the_levels_page_pages_the_board_by_links_and_names_members_from_discord
         50
     ))));
     let paged = app.page("/guild/7/levels?scope=global&page=2").await.unwrap();
+    let canonical_paged = canonical(&paged);
+    assert_eq!(count(&canonical_paged, ENTRY), 3, "{paged}");
     assert!(
-        canonical(&paged)
-            .contains(&canonical(&past_the_end("/guild/7/levels?scope=global"))),
+        canonical_paged.contains(&canonical(&row(
+            13,
+            PLACEHOLDER,
+            "User 1011",
+            9,
+            89,
+            61
+        ))),
         "{paged}"
     );
     assert!(
-        canonical(&paged).contains(&canonical(&pager(
+        canonical_paged.contains(&canonical(&pager(
             Some("/guild/7/levels?scope=global"),
             2,
             "/guild/7/levels?scope=global&amp;page=2",
             None
         ))),
         "{paged}"
+    );
+    let beyond = app.page("/guild/7/levels?scope=global&page=3").await.unwrap();
+    assert!(
+        canonical(&beyond)
+            .contains(&canonical(&past_the_end("/guild/7/levels?scope=global"))),
+        "{beyond}"
     );
 
     let signed_out = app.get("/guild/7/levels", None).await.unwrap();
@@ -2329,11 +2380,11 @@ async fn the_greetings_header_switch_turns_the_module_on_and_off(
     let app = harness(pool.clone(), |base| base).await.unwrap();
     app.mock_free_guild(7);
     app.guild_directory(7);
-    app.app.modules.set(7, APP_ID.cast_signed(), "greetings", true).await.unwrap();
+    app.app.modules.set(7, Slot::Zayden, "greetings", true).await.unwrap();
     assert_eq!(
         app.app
             .modules
-            .states(7, APP_ID.cast_signed())
+            .states(7, Slot::Zayden)
             .await
             .unwrap()
             .get("greetings")
@@ -2357,7 +2408,7 @@ async fn the_greetings_header_switch_turns_the_module_on_and_off(
     assert_eq!(
         app.app
             .modules
-            .states(7, APP_ID.cast_signed())
+            .states(7, Slot::Zayden)
             .await
             .unwrap()
             .get("greetings")
@@ -2387,7 +2438,7 @@ async fn the_greetings_header_switch_turns_the_module_on_and_off(
     assert_eq!(
         app.app
             .modules
-            .states(7, APP_ID.cast_signed())
+            .states(7, Slot::Zayden)
             .await
             .unwrap()
             .get("greetings")
@@ -2958,7 +3009,9 @@ async fn the_counting_page_adds_and_removes_channels_and_enforces_the_free_cap(
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
 
-    counting::settings::add_channel(&pool, 7, 999, false).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 999, false)
+        .await
+        .unwrap();
     let full = app
         .post_admin("/guild/7/counting/add-channel", &[
             ("guild", "7"),
@@ -3059,7 +3112,9 @@ async fn the_counting_page_saves_channel_rules_and_refuses_out_of_range_values(
     app.mock_free_guild(7);
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+        .await
+        .unwrap();
 
     let saved = app
         .post_admin("/guild/7/counting/save-rules", &rules_fields("3", "30"))
@@ -3114,7 +3169,9 @@ async fn the_counting_page_changes_mode_and_sets_the_count(
     app.mock_free_guild(7);
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+        .await
+        .unwrap();
 
     let mode = app
         .post_admin(
@@ -3210,7 +3267,9 @@ async fn the_counting_page_switches_to_tenths(
     app.mock_free_guild(7);
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+        .await
+        .unwrap();
 
     let saved = app
         .post_admin("/guild/7/counting/save-mode", &mode_fields("tenths", "1", "1"))
@@ -3233,7 +3292,9 @@ async fn the_counting_page_adds_and_removes_filters(
     app.mock_free_guild(7);
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+        .await
+        .unwrap();
 
     let added = app
         .post_admin("/guild/7/counting/add-filter", &[
@@ -3319,20 +3380,22 @@ async fn the_counting_page_sets_saves_cap_and_bypass_and_fail_roles(
     app.mock_free_guild(7);
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+        .await
+        .unwrap();
 
     let cap = app
         .post_admin("/guild/7/counting/save-cap", &[("guild", "7"), ("cap", "3")])
         .await
         .unwrap();
     assert_eq!(cap.status, StatusCode::SEE_OTHER);
-    assert_eq!(counting::saves::guild(&pool, 7).await.unwrap().cap, 3);
+    assert_eq!(counting::saves::guild(&pool, Slot::Zayden, 7).await.unwrap().cap, 3);
     let too_big = app
         .post_admin("/guild/7/counting/save-cap", &[("guild", "7"), ("cap", "9")])
         .await
         .unwrap();
     assert_eq!(too_big.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(counting::saves::guild(&pool, 7).await.unwrap().cap, 3);
+    assert_eq!(counting::saves::guild(&pool, Slot::Zayden, 7).await.unwrap().cap, 3);
 
     let bypass = |role: &'static str| {
         [("guild", "7"), ("channel_id", "21"), ("role_id", role)]
@@ -3432,7 +3495,9 @@ async fn the_counting_page_refuses_unsafe_fail_roles_and_foreign_channels(
         ]),
     );
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+        .await
+        .unwrap();
 
     for role in ["40", "41", "42", "7"] {
         let refused = app
@@ -3458,7 +3523,9 @@ async fn the_counting_page_refuses_unsafe_fail_roles_and_foreign_channels(
         assert_eq!(config.fail_role_id, None, "{role}");
     }
 
-    counting::settings::add_channel(&pool, 8, 22, false).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 8, 22, false)
+        .await
+        .unwrap();
     let before = counting::settings::list(&pool, 8).await.unwrap();
     let foreign: [(&str, &[(&str, &str)]); 4] = [
         ("save-rules", &[
@@ -3505,8 +3572,8 @@ async fn the_counting_page_shows_a_failure_only_on_its_channel(
     app.mock_free_guild(7);
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, 7, 21, true).await.unwrap();
-    counting::settings::add_channel(&pool, 7, 20, true).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, true).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 20, true).await.unwrap();
 
     let failed = app
         .post_admin("/guild/7/counting/save-rules", &rules_fields("11", "30"))
@@ -3540,7 +3607,9 @@ async fn the_counting_page_refuses_webhooks_without_pro(
     app.mock_free_guild(7);
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+        .await
+        .unwrap();
 
     let on = app
         .post_admin("/guild/7/counting/save-webhook", &[
@@ -3576,7 +3645,9 @@ async fn the_counting_page_lists_channel_settings_math_help_and_the_leaderboard(
     app.mock_free_guild(7);
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+        .await
+        .unwrap();
 
     let html = app.page("/guild/7/counting").await.unwrap();
     for text in [
@@ -3709,9 +3780,15 @@ async fn counting_automations_are_added_limited_and_validated(
     let app = harness(pool.clone(), |base| base).await.unwrap();
     app.counting_guild(7, false).await.unwrap();
     app.counting_guild(12, true).await.unwrap();
-    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
-    counting::settings::add_channel(&pool, 12, 21 + 100, true).await.unwrap();
-    counting::settings::add_channel(&pool, 8, 55, false).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+        .await
+        .unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 12, 21 + 100, true)
+        .await
+        .unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 8, 55, false)
+        .await
+        .unwrap();
     app.mock_hierarchy(12, &["31"], &["31"]);
 
     let role = app
@@ -3811,8 +3888,12 @@ async fn removing_an_automation_of_another_guild_deletes_nothing(
     let pool = test_pool(options, connect).await.unwrap();
     let app = harness(pool.clone(), |base| base).await.unwrap();
     app.counting_guild(7, false).await.unwrap();
-    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
-    counting::settings::add_channel(&pool, 8, 55, false).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+        .await
+        .unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 8, 55, false)
+        .await
+        .unwrap();
     let rule = counting::automation_store::add_rule(
         &pool,
         8,
@@ -3858,8 +3939,12 @@ async fn position_roles_need_pro_and_schedule_a_sync(
     let app = harness(pool.clone(), |base| base).await.unwrap();
     app.counting_guild(7, false).await.unwrap();
     app.counting_guild(12, true).await.unwrap();
-    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
-    counting::settings::add_channel(&pool, 12, 121, true).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+        .await
+        .unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 12, 121, true)
+        .await
+        .unwrap();
     app.mock_hierarchy(12, &["31"], &["31"]);
 
     let free = app
@@ -3908,8 +3993,12 @@ async fn liveboards_need_pro_and_a_channel_of_this_guild(
     let app = harness(pool.clone(), |base| base).await.unwrap();
     app.counting_guild(7, false).await.unwrap();
     app.counting_guild(12, true).await.unwrap();
-    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
-    counting::settings::add_channel(&pool, 12, 121, true).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+        .await
+        .unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 12, 121, true)
+        .await
+        .unwrap();
 
     let free = app
         .post_admin("/guild/7/counting/save-liveboard", &[
@@ -3952,7 +4041,9 @@ async fn role_settings_respect_the_invoker_and_bot_hierarchy(
     let pool = test_pool(options, connect).await.unwrap();
     let app = harness(pool.clone(), |base| base).await.unwrap();
     app.counting_guild(12, false).await.unwrap();
-    counting::settings::add_channel(&pool, 12, 121, false).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 12, 121, false)
+        .await
+        .unwrap();
     let form = [
         ("guild", "12"),
         ("channel_id", "121"),
@@ -4038,7 +4129,9 @@ async fn the_counting_goal_must_be_ahead_and_can_be_cleared(
     let pool = test_pool(options, connect).await.unwrap();
     let app = harness(pool.clone(), |base| base).await.unwrap();
     app.counting_guild(7, false).await.unwrap();
-    counting::settings::add_channel(&pool, 7, 21, false).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+        .await
+        .unwrap();
     counting::store::set_count(&pool, 7, 21, Some(10)).await.unwrap();
     let goal = |value: &'static str| {
         [("guild", "7"), ("channel_id", "21"), ("goal", value)]

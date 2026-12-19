@@ -1,48 +1,48 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT user_id, xp, level, message_count FROM guild_levels WHERE guild_id = $1 ORDER BY level DESC, xp DESC LIMIT $2 OFFSET $3",
+  "query": "SELECT user_id AS \"user_id!\", total_xp AS \"total_xp!\", level AS \"level!\", message_count AS \"message_count!\" FROM global_levels WHERE slot = $1 ORDER BY total_xp DESC, user_id LIMIT $2 OFFSET $3",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "user_id",
+        "name": "user_id!",
         "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "guild_levels",
+            "table": "global_levels",
             "name": "user_id"
           }
         }
       },
       {
         "ordinal": 1,
-        "name": "xp",
-        "type_info": "Int4",
+        "name": "total_xp!",
+        "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "guild_levels",
-            "name": "xp"
+            "table": "global_levels",
+            "name": "total_xp"
           }
         }
       },
       {
         "ordinal": 2,
-        "name": "level",
+        "name": "level!",
         "type_info": "Int4",
         "origin": {
           "Table": {
-            "table": "guild_levels",
+            "table": "global_levels",
             "name": "level"
           }
         }
       },
       {
         "ordinal": 3,
-        "name": "message_count",
+        "name": "message_count!",
         "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "guild_levels",
+            "table": "global_levels",
             "name": "message_count"
           }
         }
@@ -50,17 +50,17 @@
     ],
     "parameters": {
       "Left": [
-        "Int8",
+        "Text",
         "Int8",
         "Int8"
       ]
     },
     "nullable": [
-      false,
-      false,
-      false,
-      false
+      true,
+      true,
+      true,
+      true
     ]
   },
-  "hash": "2ddb2b3cffae221fe909fa44758f5e1c2a08691b114b430507c49f6c519ce2fa"
+  "hash": "af0fa1ef88116e251e347834906fbea8237b7b8abe216b27475a6cc0523e95f1"
 }

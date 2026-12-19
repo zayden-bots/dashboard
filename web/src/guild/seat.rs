@@ -19,6 +19,10 @@ use crate::nav::path_segment;
 
 const BOT_PARAM: &str = "bot";
 
+/// Levels, counting, arcade, games and command permissions run only in the Zayden
+/// binary.
+pub const ZAYDEN_ONLY: Slot = Slot::Zayden;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeatView {
     pub slot: Slot,
@@ -60,9 +64,16 @@ pub const fn bot_param(slot: Slot) -> Option<&'static str> {
 }
 
 #[must_use]
+pub fn with_bot(href: String, slot: Slot) -> String {
+    match bot_param(slot) {
+        Some(bot) => format!("{href}?{BOT_PARAM}={bot}"),
+        None => href,
+    }
+}
+
+#[must_use]
 pub fn overview_href(guild_id: &str, slot: Slot) -> String {
-    let base = format!("/guild/{}", path_segment(guild_id));
-    bot_param(slot).map_or_else(|| base.clone(), |bot| format!("{base}?bot={bot}"))
+    with_bot(format!("/guild/{}", path_segment(guild_id)), slot)
 }
 
 pub fn parse_bot(app: &AppState, raw: Option<&str>) -> Result<Slot, GuildError> {

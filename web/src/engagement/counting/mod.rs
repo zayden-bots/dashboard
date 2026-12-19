@@ -14,7 +14,6 @@ use topcoat::context::Cx;
 use twilight_http::error::ErrorType;
 use twilight_http::request::AuditLogReason;
 use twilight_model::id::Id;
-use zayden_app::applications::Slot;
 
 mod automation;
 mod filters;
@@ -76,7 +75,7 @@ use crate::auth::{
     web_state,
 };
 use crate::guild::dto::Tier;
-use crate::guild::seat::seat;
+use crate::guild::seat::{ZAYDEN_ONLY, seat};
 use crate::guild::support::display_name;
 use crate::guild::tier::guild_server_tier;
 
@@ -222,6 +221,7 @@ fn counting_error(error: CountingError) -> EngagementError {
         other @ (CountingError::Database(_)
         | CountingError::Discord(_)
         | CountingError::Json(_)
+        | CountingError::Contract(_)
         | CountingError::GuildOnly
         | CountingError::NotManager
         | CountingError::MissingOption(_)
@@ -371,7 +371,8 @@ pub async fn load_counting_page(
     let rows =
         store::guild_channels(pool, guild_id).await.map_err(counting_error)?;
     let configs = settings::list(pool, guild_id).await.map_err(counting_error)?;
-    let saves = saves::guild(pool, guild_id).await.map_err(counting_error)?;
+    let saves =
+        saves::guild(pool, ZAYDEN_ONLY, guild_id).await.map_err(counting_error)?;
     let pro = is_pro(cx, guild_id).await;
     let channels = list_guild_channels(cx, guild).await.map_err(|e| e.to_string());
     let roles = list_guild_roles(cx, guild).await.map_err(|e| e.to_string());
@@ -415,7 +416,7 @@ pub async fn load_counting_page(
 }
 
 async fn application_id(cx: &Cx, guild_id: i64) -> Result<i64, EngagementError> {
-    Ok(seat(app_state(cx)?, guild_id, Slot::Zayden).await?.application_id)
+    Ok(seat(app_state(cx)?, guild_id, ZAYDEN_ONLY).await?.application_id)
 }
 
 pub async fn add_counting_channel(
@@ -429,7 +430,7 @@ pub async fn add_counting_channel(
     require_game_channel(cx, &form.guild, channel).await?;
 
     let pro = is_pro(cx, guild_id).await;
-    match settings::add_channel(pool, guild_id, channel, pro)
+    match settings::add_channel(pool, ZAYDEN_ONLY, guild_id, channel, pro)
         .await
         .map_err(counting_error)?
     {
@@ -800,7 +801,9 @@ pub async fn save_counting_cap(
 
     let cap = whole(&form.cap, EngagementError::CountingSavesCap)?;
 
-    saves::set_cap(pool, guild_id, cap).await.map_err(counting_error)?;
+    saves::set_cap(pool, ZAYDEN_ONLY, guild_id, cap)
+        .await
+        .map_err(counting_error)?;
 
     Ok(())
 }

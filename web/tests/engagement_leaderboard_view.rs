@@ -152,7 +152,7 @@ fn an_empty_board_says_why() {
     );
     assert_eq!(
         view(Some("global"), None).empty_text(),
-        "No one has earned global XP yet."
+        "No one has earned XP in any server yet."
     );
     assert_eq!(view(None, Some("2")).empty_text(), "No more entries on this page.");
     assert_eq!(

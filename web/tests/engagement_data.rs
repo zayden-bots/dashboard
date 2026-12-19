@@ -306,6 +306,36 @@ fn debug<T: std::fmt::Debug>(value: &T) -> String {
     format!("{value:?}")
 }
 
+fn total_xp(level: i32, xp: i32) -> i64 {
+    (0..level).map(|k| i64::from(::levels::level_up_xp(k))).sum::<i64>()
+        + i64::from(xp)
+}
+
+async fn seed_guild_level(
+    pool: &PgPool,
+    slot: &str,
+    guild: i64,
+    user: i64,
+    level: i32,
+    xp: i32,
+    messages: i64,
+) -> TestResult<()> {
+    sqlx::query!(
+        "INSERT INTO guild_levels (slot, guild_id, user_id, total_xp, xp, level, message_count) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        slot,
+        guild,
+        user,
+        total_xp(level, xp),
+        xp,
+        level,
+        messages
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 fn shown(message: &str) -> String {
     server_error_text(message)
 }
@@ -856,46 +886,29 @@ async fn the_leaderboard_pages_ten_members_and_names_them_from_discord(
     let app = harness(pool).await.unwrap();
     app.seed_guild(7).await.unwrap();
     app.seed_guild(9).await.unwrap();
-    for i in 0..13_i64 {
+    for i in 0..14_i64 {
         app.seed_user(1000 + i).await.unwrap();
     }
     for i in 0..12_i64 {
-        sqlx::query!(
-            "INSERT INTO guild_levels (guild_id, user_id, xp, level, message_count) \
-             VALUES (7, $1, $2, $3, $4)",
-            1000 + i,
-            100 - i32::try_from(i).unwrap(),
-            20 - i32::try_from(i).unwrap(),
-            50 + i
-        )
-        .execute(&app.pool)
-        .await
-        .unwrap();
+        let level = 20 - i32::try_from(i).unwrap();
+        let xp = 100 - i32::try_from(i).unwrap();
+        seed_guild_level(&app.pool, "zayden", 7, 1000 + i, level, xp, 50 + i)
+            .await
+            .unwrap();
     }
-    sqlx::query!(
-        "INSERT INTO guild_levels (guild_id, user_id, xp, level, message_count) \
-         VALUES (9, 1012, 5000, 90, 1)"
-    )
-    .execute(&app.pool)
-    .await
-    .unwrap();
-    for (user, level, xp, messages) in
-        [(1001_i64, 40, 10, 7), (1000, 40, 30, 8), (1002, 3, 1, 9)]
-            .into_iter()
-            .chain((0..9_i64).map(|k| {
-                (
-                    1003 + k,
-                    1,
-                    90 - i32::try_from(k).unwrap_or(0),
-                    100 + i32::try_from(k).unwrap_or(0),
-                )
-            }))
-    {
+    seed_guild_level(&app.pool, "zayden", 9, 1012, 90, 5000, 1).await.unwrap();
+    seed_guild_level(&app.pool, "maria", 7, 1012, 99, 0, 999).await.unwrap();
+    for (slot, user, total, messages) in [
+        ("zayden", 1011_i64, total_xp(40, 30) - total_xp(9, 89), 7_i64),
+        ("zayden", 1013, total_xp(30, 5), 3),
+        ("maria", 1000, total_xp(99, 0), 999),
+    ] {
         sqlx::query!(
-            "INSERT INTO levels (user_id, xp, level, message_count) VALUES ($1, $2, $3, $4)",
+            "INSERT INTO level_carryover (slot, user_id, total_xp, message_count) \
+             VALUES ($1, $2, $3, $4)",
+            slot,
             user,
-            xp,
-            level,
+            total,
             messages
         )
         .execute(&app.pool)
@@ -966,18 +979,21 @@ async fn the_leaderboard_pages_ten_members_and_names_them_from_discord(
     let global_rows: Vec<&str> = global.split(';').collect();
     assert_eq!(global_rows.len(), 11, "{global}");
     assert_eq!(global_rows[0], "next=true");
+    assert_eq!(global_rows[1], "1|1012|User 1012|-|90|5000|1");
+    assert_eq!(global_rows[2], "2|1011|User 1011|-|40|30|68");
+    assert_eq!(global_rows[3], "3|1013|User 1013|-|30|5|3");
     assert_eq!(
-        global_rows[1],
+        global_rows[4],
         format!(
-            "1|1000|Alice A|https://cdn.discordapp.com/avatars/1000/{AVATAR}.png|40|30|8"
+            "4|1000|Alice A|https://cdn.discordapp.com/avatars/1000/{AVATAR}.png|20|100|50"
         )
     );
-    assert_eq!(global_rows[2], "2|1001|bob|-|40|10|7");
-    assert_eq!(global_rows[3], "3|1002|User 1002|-|3|1|9");
-    assert_eq!(global_rows[10], "10|1009|User 1009|-|1|84|106");
+    assert_eq!(global_rows[5], "5|1001|bob|-|19|99|51");
+    assert_eq!(global_rows[10], "10|1006|User 1006|-|14|94|56");
     assert_eq!(
         app.admin("/test/levels/7?scope=global&page=2").await.unwrap(),
-        "next=false;11|1010|User 1010|-|1|83|107;12|1011|User 1011|-|1|82|108"
+        "next=false;11|1007|User 1007|-|13|93|57;12|1008|User 1008|-|12|92|58;\
+         13|1009|User 1009|-|11|91|59;14|1010|User 1010|-|10|90|60"
     );
     assert_eq!(
         app.admin("/test/levels/7?scope=global&page=3").await.unwrap(),

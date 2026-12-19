@@ -31,6 +31,7 @@ use web::auth::SessionUser;
 use web::components::brand::LOGO;
 use web::document::{PENDING_SUBMIT, STYLESHEET};
 use web::state::{DiscordState, SessionIdentity, SessionUsersCache, WebState};
+use zayden_app::applications::Slot;
 use zayden_app::config::BotConfig;
 use zayden_app::state::AppState as ZaydenAppState;
 
@@ -763,7 +764,7 @@ async fn every_page_renders_its_stored_settings(
         "{main}"
     );
 
-    app.app.modules.set(7, 1, "music", true).await.unwrap();
+    app.app.modules.set(7, Slot::Zayden, "music", true).await.unwrap();
     let html = app.page("/guild/7/music").await.unwrap();
     assert!(html.contains(&title("Music")), "{html}");
     let main = main_content(&html);
@@ -1191,7 +1192,7 @@ async fn the_header_switch_turns_a_command_module_on_and_off(
     let pool = test_pool(options, connect).await.unwrap();
     let app = harness(&pool).await.unwrap();
     let modules = &app.app.modules;
-    modules.set(7, 1, "music", true).await.unwrap();
+    modules.set(7, Slot::Zayden, "music", true).await.unwrap();
 
     let html = app
         .redirected(
@@ -1201,9 +1202,9 @@ async fn the_header_switch_turns_a_command_module_on_and_off(
         )
         .await
         .unwrap();
-    modules.refresh(7, 1).await.unwrap();
+    modules.refresh(7, Slot::Zayden).await.unwrap();
     assert_eq!(
-        modules.states(7, 1).await.unwrap().get("music").copied(),
+        modules.states(7, Slot::Zayden).await.unwrap().get("music").copied(),
         Some(false)
     );
     assert_eq!(top_flash(&html), Some("Music turned off."));
@@ -1257,9 +1258,9 @@ async fn the_header_switch_turns_a_command_module_on_and_off(
         .await
         .unwrap();
     assert!(html.contains("Not changed: invalid value for `guild`"), "{html}");
-    modules.refresh(7, 1).await.unwrap();
+    modules.refresh(7, Slot::Zayden).await.unwrap();
     assert_eq!(
-        modules.states(7, 1).await.unwrap().get("music").copied(),
+        modules.states(7, Slot::Zayden).await.unwrap().get("music").copied(),
         Some(false)
     );
 

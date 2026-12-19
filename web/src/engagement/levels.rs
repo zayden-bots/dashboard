@@ -13,6 +13,7 @@ use crate::auth::{
     discord_client,
     list_guild_channels,
 };
+use crate::guild::seat::ZAYDEN_ONLY;
 
 form_args! {
     BlockedChannelForm { guild, channel_id }
@@ -28,7 +29,7 @@ pub const PAGE_SIZE: i64 = 10;
 
 struct LevelRow {
     user_id: i64,
-    xp: i32,
+    total_xp: i64,
     level: i32,
     message_count: i64,
 }
@@ -42,6 +43,7 @@ pub async fn get_leaderboard(
 ) -> Result<LeaderboardPage, EngagementError> {
     let guild_id = admin_guild_id(cx, guild).await?;
     let pool = db_pool(cx)?;
+    let slot = ZAYDEN_ONLY.as_str();
 
     let page = i64::from(page).max(1);
     let offset = (page - 1) * PAGE_SIZE;
@@ -50,7 +52,8 @@ pub async fn get_leaderboard(
     let rows = if global {
         sqlx::query_as!(
             LevelRow,
-            "SELECT user_id, xp, level, message_count FROM levels ORDER BY level DESC, xp DESC LIMIT $1 OFFSET $2",
+            r#"SELECT user_id AS "user_id!", total_xp AS "total_xp!", level AS "level!", message_count AS "message_count!" FROM global_levels WHERE slot = $1 ORDER BY total_xp DESC, user_id LIMIT $2 OFFSET $3"#,
+            slot,
             limit,
             offset
         )
@@ -59,7 +62,8 @@ pub async fn get_leaderboard(
     } else {
         sqlx::query_as!(
             LevelRow,
-            "SELECT user_id, xp, level, message_count FROM guild_levels WHERE guild_id = $1 ORDER BY level DESC, xp DESC LIMIT $2 OFFSET $3",
+            "SELECT user_id, total_xp, level, message_count FROM guild_levels WHERE slot = $1 AND guild_id = $2 ORDER BY level DESC, xp DESC LIMIT $3 OFFSET $4",
+            slot,
             guild_id,
             limit,
             offset
@@ -98,7 +102,7 @@ pub async fn get_leaderboard(
             name,
             avatar,
             level: row.level,
-            xp: row.xp,
+            xp: levels::level_for_total(row.total_xp).1,
             message_count: row.message_count,
         });
     }

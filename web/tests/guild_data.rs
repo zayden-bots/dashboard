@@ -1081,7 +1081,7 @@ async fn module_cards_read_stored_states_and_settings(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "schema::MIGRATOR", fixtures("custom_seat"))]
-async fn a_module_toggle_reaches_the_application_serving_the_seat(pool: PgPool) {
+async fn a_module_toggle_on_a_custom_seat_writes_the_seat_slot(pool: PgPool) {
     let app = harness(pool).await.unwrap();
 
     assert_eq!(
@@ -1091,10 +1091,10 @@ async fn a_module_toggle_reaches_the_application_serving_the_seat(pool: PgPool) 
         "ok"
     );
 
-    let custom = app.app.modules.states(7, 2000).await.unwrap();
-    assert_eq!(custom.get("music").copied(), Some(false));
-    let default = app.app.modules.states(7, APP_ID.cast_signed()).await.unwrap();
-    assert!(!default.contains_key("music"));
+    let zayden = app.app.modules.states(7, Slot::Zayden).await.unwrap();
+    assert_eq!(zayden.get("music").copied(), Some(false));
+    let maria = app.app.modules.states(7, Slot::Maria).await.unwrap();
+    assert!(!maria.contains_key("music"));
 }
 
 #[sqlx::test(migrator = "schema::MIGRATOR")]

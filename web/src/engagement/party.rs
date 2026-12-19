@@ -533,13 +533,13 @@ pub async fn load_party_page(
         return Ok(PartyPage {
             seats,
             current: None,
-            settings: PartySettings::empty(guild_id, 0),
+            settings: PartySettings::empty(guild_id, view.bot),
             channels: Ok(Vec::new()),
             deck: None,
         });
     };
 
-    let settings = settings::get(pool, guild_id, current.application_id)
+    let settings = settings::get(pool, guild_id, current.slot)
         .await
         .map_err(|e| party_error(e, None))?;
     let channels = list_guild_channels(cx, guild).await.map_err(|e| e.to_string());
@@ -580,7 +580,7 @@ pub async fn save_kinds(cx: &Cx, form: &KindsForm) -> Result<(), EngagementError
         .filter(|kind| !form.enabled.contains(kind))
         .collect();
 
-    settings::set_disabled_kinds(pool, seat.guild_id, seat.application_id, &disabled)
+    settings::set_disabled_kinds(pool, seat.guild_id, seat.slot, &disabled)
         .await
         .map_err(|e| party_error(e, None))
 }
@@ -619,34 +619,22 @@ pub async fn save_qotd(cx: &Cx, form: &QotdForm) -> Result<(), EngagementError> 
     let channel =
         i64::try_from(channel).map_err(|_e| EngagementError::QotdChannel)?;
 
-    settings::set_qotd(
-        pool,
-        seat.guild_id,
-        seat.application_id,
-        Some(channel),
-        Some(hour),
-    )
-    .await
-    .map_err(|e| party_error(e, None))
+    settings::set_qotd(pool, seat.guild_id, seat.slot, Some(channel), Some(hour))
+        .await
+        .map_err(|e| party_error(e, None))
 }
 
 pub async fn qotd_off(cx: &Cx, form: &SeatForm) -> Result<(), EngagementError> {
     let seat = resolve_seat(cx, &form.guild, &form.bot).await?;
     let pool = db_pool(cx)?;
 
-    let current = settings::get(pool, seat.guild_id, seat.application_id)
+    let current = settings::get(pool, seat.guild_id, seat.slot)
         .await
         .map_err(|e| party_error(e, None))?;
 
-    settings::set_qotd(
-        pool,
-        seat.guild_id,
-        seat.application_id,
-        None,
-        current.qotd_hour_utc,
-    )
-    .await
-    .map_err(|e| party_error(e, None))
+    settings::set_qotd(pool, seat.guild_id, seat.slot, None, current.qotd_hour_utc)
+        .await
+        .map_err(|e| party_error(e, None))
 }
 
 fn new_prompt(form: &PromptForm) -> NewPrompt {

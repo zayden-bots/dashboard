@@ -3,7 +3,7 @@ use std::hash::BuildHasher;
 
 use topcoat::context::Cx;
 use twilight_model::id::Id;
-use zayden_app::applications::{ApplicationModules, ApplicationStore, Slot};
+use zayden_app::applications::{ApplicationModules, Slot};
 use zayden_app::modules::{
     self,
     Backing,
@@ -102,10 +102,7 @@ pub async fn list_guild_modules(
 
     let (states, flags, offered) = tokio::try_join!(
         async {
-            app.modules
-                .states(ctx.guild_id, seat.application_id)
-                .await
-                .map_err(server_err)
+            app.modules.states(ctx.guild_id, seat.slot).await.map_err(server_err)
         },
         settings_flags(cx, ctx.guild_id),
         async {
@@ -134,25 +131,27 @@ pub async fn passive_overlaps(
 ) -> Result<Vec<Overlap>, GuildError> {
     let mut running: Vec<Vec<String>> = vec![Vec::new(); PASSIVE_MODULES.len()];
 
-    let mut profiles = ApplicationStore::present_in_guild(&app.db, guild_id)
-        .await
-        .map_err(server_err)?;
+    let mut profiles = seat::trusted_in_guild(app, guild_id).await?;
     profiles.sort_by_key(|profile| {
         Slot::ALL.iter().position(|slot| *slot == profile.slot)
     });
 
     for profile in profiles {
+        let serving =
+            app.serving.fetch(guild_id, profile.slot).await.map_err(server_err)?;
+        if !serving.is_some_and(|bot| {
+            bot.application_id.cast_signed() == profile.application_id
+        }) {
+            continue;
+        }
         let offered = ApplicationModules::list(&app.db, profile.application_id)
             .await
             .map_err(server_err)?;
         if offered.is_empty() {
             continue;
         }
-        let states = app
-            .modules
-            .states(guild_id, profile.application_id)
-            .await
-            .map_err(server_err)?;
+        let states =
+            app.modules.states(guild_id, profile.slot).await.map_err(server_err)?;
 
         for (passive, bots) in PASSIVE_MODULES.iter().zip(&mut running) {
             let switched_off = modules::find(passive.id)
@@ -229,7 +228,7 @@ pub async fn set_module_enabled(
                 });
             }
             app.modules
-                .set(ctx.guild_id, seat.application_id, module.id, enabled)
+                .set(ctx.guild_id, seat.slot, module.id, enabled)
                 .await
                 .map_err(server_err)
         },

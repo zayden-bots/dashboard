@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO applications (application_id, slot, kind, bot_user_id, name, public_key, token_ct, token_nonce, key_id, registered_by) VALUES (2000, 'zayden', 'custom', 2001, 'Custom', 'key', '\\x00'::bytea, '\\x00'::bytea, 1, 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "86a20419e1798873237a2728c7928c0f409b821db41e9c8401f5697e5b1ed5f1"
+}

@@ -19,7 +19,6 @@ use twilight_model::id::marker::{
     GuildMarker,
     RoleMarker,
 };
-use zayden_app::applications::Slot;
 
 use super::error::{GuildError, server_err};
 use super::seat;
@@ -172,7 +171,7 @@ pub async fn guild_context(
     guild: &str,
 ) -> Result<GuildContext, GuildError> {
     let ctx = guild_admin_context(cx, guild).await?;
-    let seat = seat::seat(app_state(cx)?, ctx.guild_id, Slot::Zayden).await?;
+    let seat = seat::seat(app_state(cx)?, ctx.guild_id, seat::ZAYDEN_ONLY).await?;
     let app_id = Id::new_checked(seat.application_id.cast_unsigned())
         .ok_or(GuildError::InvalidApplicationId)?;
     let http = match web_state(cx)?.app_client(seat.application_id).await {

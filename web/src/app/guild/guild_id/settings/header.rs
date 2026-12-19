@@ -1,7 +1,6 @@
 use topcoat::Result;
 use topcoat::context::Cx;
 use topcoat::view::{View, ViewExt, attributes, component, view};
-use zayden_app::applications::Slot;
 use zayden_app::modules::{self, Backing};
 
 use super::Page;
@@ -12,6 +11,7 @@ use crate::components::module_row::NOT_SYNCED_NOTE;
 use crate::form::fold;
 use crate::guild::GuildError;
 use crate::guild::modules::{list_guild_modules, set_module_enabled};
+use crate::guild::seat::{selected_slot, with_bot};
 
 pub(super) const MODULE_FORM: &str = "module";
 
@@ -34,7 +34,7 @@ async fn module_state(
     module_id: &str,
 ) -> Option<ModuleState> {
     let backing = modules::find(module_id)?.backing;
-    let views = list_guild_modules(cx, guild_id, Slot::Zayden).await.ok()?;
+    let views = list_guild_modules(cx, guild_id, selected_slot(cx)).await.ok()?;
     let enabled = views.into_iter().find(|view| view.id == module_id)?.enabled;
 
     Some(match (backing, enabled) {
@@ -57,7 +57,10 @@ pub(super) async fn feature_header(
         None => None,
     };
     let error = state.sent(MODULE_FORM).summary();
-    let action = format!("{}/{MODULE_ACTION}", entry.href(guild_id));
+    let action = with_bot(
+        format!("{}/{MODULE_ACTION}", entry.href(guild_id)),
+        selected_slot(cx),
+    );
     let switch_label = format!("{} module", entry.label);
 
     Ok(view! {
@@ -139,10 +142,11 @@ pub(super) async fn switch_module(
     pairs: Vec<(String, String)>,
 ) -> Result<Failure> {
     let entry = page.entry();
+    let slot = selected_slot(cx);
     let values = pairs.clone();
     let (result, enabled) = match (entry.module_id, requested(pairs, guild_id)) {
         (Some(module_id), Ok(enabled)) => (
-            set_module_enabled(cx, guild_id, Slot::Zayden, module_id, enabled).await,
+            set_module_enabled(cx, guild_id, slot, module_id, enabled).await,
             enabled,
         ),
         (None, _) => (Err(GuildError::UnknownModule), false),
@@ -152,7 +156,7 @@ pub(super) async fn switch_module(
         format!("{} turned {}.", entry.label, if enabled { "on" } else { "off" });
 
     settle(cx, MODULE_FORM, values, result, &Done {
-        page: page.href(guild_id),
+        page: with_bot(page.href(guild_id), slot),
         section: None,
         message: &message,
     })

@@ -8,7 +8,6 @@ use topcoat::router::error::not_found;
 use topcoat::router::{page, path_param};
 use topcoat::runtime::{PrefetchMode, link_attrs};
 use topcoat::view::{View, ViewExt, component, view};
-use zayden_app::applications::Slot;
 
 use self::settings::pie_section;
 use super::ARCADE_TITLE;
@@ -29,7 +28,7 @@ use crate::engagement::arcade::{
     save_pie_rate,
 };
 use crate::engagement::games::ChannelForm;
-use crate::guild::seat::overview_href;
+use crate::guild::seat::{ZAYDEN_ONLY, overview_href};
 
 path_param!(action);
 
@@ -158,7 +157,7 @@ async fn arcade_page(
         Ok(page) => Ok(page),
         Err(error) => Err(error.redirect_unauthenticated()?),
     };
-    let overview = overview_href(guild_id, Slot::Zayden);
+    let overview = overview_href(guild_id, ZAYDEN_ONLY);
     let invite = format!("/invite?guild={}", path_segment(guild_id));
 
     Ok(view! {

@@ -117,23 +117,17 @@ fn board_user(
 async fn load_board(
     cx: &Cx,
     guild_id: i64,
-    application_id: i64,
+    slot: Slot,
     view: &PartyView,
 ) -> Result<BoardPage, EngagementError> {
     let pool = db_pool(cx)?;
     let http = discord_client(cx)?;
     let since = view.trivia_period.current_start(Timestamp::now());
 
-    let page = leaderboard::page(
-        pool,
-        guild_id,
-        application_id,
-        since,
-        None,
-        view.trivia_page,
-    )
-    .await
-    .map_err(|e| super::party::party_error(e, None))?;
+    let page =
+        leaderboard::page(pool, guild_id, slot, since, None, view.trivia_page)
+            .await
+            .map_err(|e| super::party::party_error(e, None))?;
 
     let mut entries = Vec::with_capacity(page.entries.len());
     for entry in page.entries {
@@ -183,18 +177,18 @@ pub async fn load_trivia_page(
         .find(|seat| seat.slot == view.bot)
         .or_else(|| seats.first())
         .ok_or_else(|| EngagementError::BotAbsent(Slot::Zayden.name()))?;
-    let application_id = current.application_id;
+    let slot = current.slot;
 
-    let settings = party::settings::get(pool, guild_id, application_id)
+    let settings = party::settings::get(pool, guild_id, slot)
         .await
         .map_err(|e| super::party::party_error(e, None))?
         .trivia;
-    let tiers = config::tiers(pool, guild_id, application_id)
+    let tiers = config::tiers(pool, guild_id, slot)
         .await
         .map_err(|e| super::party::party_error(e, None))?;
     let channels = list_guild_channels(cx, guild).await.map_err(|e| e.to_string());
     let roles = list_guild_roles(cx, guild).await.map_err(|e| e.to_string());
-    let board = load_board(cx, guild_id, application_id, view).await?;
+    let board = load_board(cx, guild_id, slot, view).await?;
 
     Ok(TriviaPage { settings, tiers, channels, roles, board })
 }
@@ -210,7 +204,7 @@ pub async fn save_trivia(cx: &Cx, form: &TriviaForm) -> Result<(), EngagementErr
         weekly_role_id: parse_optional_id(&form.weekly_role_id, "role")?,
         monthly_role_id: parse_optional_id(&form.monthly_role_id, "role")?,
     };
-    let current = party::settings::get(pool, seat.guild_id, seat.application_id)
+    let current = party::settings::get(pool, seat.guild_id, seat.slot)
         .await
         .map_err(|e| super::party::party_error(e, None))?
         .trivia;
@@ -223,7 +217,7 @@ pub async fn save_trivia(cx: &Cx, form: &TriviaForm) -> Result<(), EngagementErr
     .collect();
     ensure_assignable(cx, &form.guild, seat.guild_id, &changed).await?;
 
-    config::save(pool, seat.guild_id, seat.application_id, &settings)
+    config::save(pool, seat.guild_id, seat.slot, &settings)
         .await
         .map_err(|e| super::party::party_error(e, None))
 }
@@ -239,7 +233,7 @@ pub async fn add_tier(cx: &Cx, form: &TierForm) -> Result<(), EngagementError> {
 
     ensure_assignable(cx, &form.guild, seat.guild_id, &[tier.role_id]).await?;
 
-    config::add_tier(pool, seat.guild_id, seat.application_id, tier)
+    config::add_tier(pool, seat.guild_id, seat.slot, tier)
         .await
         .map_err(|e| super::party::party_error(e, None))
 }
@@ -252,7 +246,7 @@ pub async fn remove_tier(
     let pool = db_pool(cx)?;
     let points = parse_points(&form.points)?;
 
-    config::remove_tier(pool, seat.guild_id, seat.application_id, points)
+    config::remove_tier(pool, seat.guild_id, seat.slot, points)
         .await
         .map_err(|e| super::party::party_error(e, None))?;
     Ok(())

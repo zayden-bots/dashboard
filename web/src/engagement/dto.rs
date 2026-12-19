@@ -7,7 +7,7 @@ pub struct LeaderboardEntry {
     pub name: String,
     pub avatar: Option<String>,
     pub level: i32,
-    pub xp: i32,
+    pub xp: i64,
     pub message_count: i64,
 }
 

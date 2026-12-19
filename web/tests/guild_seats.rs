@@ -250,7 +250,11 @@ impl Harness {
     }
 
     async fn post(&self, body: &str) -> TestResult<Response> {
-        let request = Request::post("/guild/7")
+        self.post_to("/guild/7", body).await
+    }
+
+    async fn post_to(&self, path: &str, body: &str) -> TestResult<Response> {
+        let request = Request::post(path)
             .header(header::CONTENT_TYPE, FORM)
             .header(header::COOKIE, MEMBER);
         Ok(self.router.handle(request.body(Body::from(body.to_owned()))?).await)
@@ -356,8 +360,8 @@ async fn bot_maria_selects_the_maria_rack_and_theme(
     both_bots(&pool).await.unwrap();
     offer(&pool, 3, &["gambling"]).await.unwrap();
     let app = harness(&pool, Some(3)).await.unwrap();
-    app.app.modules.set(7, 3, "gambling", true).await.unwrap();
-    app.app.modules.set(7, 3, "music", true).await.unwrap();
+    app.app.modules.set(7, Slot::Maria, "gambling", true).await.unwrap();
+    app.app.modules.set(7, Slot::Maria, "music", true).await.unwrap();
 
     let html = app.page("/guild/7?bot=maria").await.unwrap();
 
@@ -405,7 +409,7 @@ async fn a_maria_toggle_writes_maria_rows_and_redirects_back(
     both_bots(&pool).await.unwrap();
     offer(&pool, 3, &["gambling"]).await.unwrap();
     let app = harness(&pool, Some(3)).await.unwrap();
-    app.app.modules.set(7, 3, "gambling", true).await.unwrap();
+    app.app.modules.set(7, Slot::Maria, "gambling", true).await.unwrap();
 
     let response = app
         .post("guild=7&module_id=gambling&enabled=false&bot=maria")
@@ -415,10 +419,19 @@ async fn a_maria_toggle_writes_maria_rows_and_redirects_back(
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
     assert_eq!(location(&response), Some("/guild/7?bot=maria#modules-community"));
     assert_eq!(
-        app.app.modules.states(7, 3).await.unwrap().get("gambling").copied(),
+        app.app
+            .modules
+            .states(7, Slot::Maria)
+            .await
+            .unwrap()
+            .get("gambling")
+            .copied(),
         Some(false)
     );
-    assert_eq!(app.app.modules.states(7, 1).await.unwrap().get("gambling"), None);
+    assert_eq!(
+        app.app.modules.states(7, Slot::Zayden).await.unwrap().get("gambling"),
+        None
+    );
 
     pool.close().await;
 }
@@ -439,7 +452,10 @@ async fn a_module_the_bot_does_not_offer_is_refused(
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     let html = body_text(response).await.unwrap();
     assert!(html.contains("Not changed: Maria doesn't offer Music."), "{html}");
-    assert_eq!(app.app.modules.states(7, 3).await.unwrap().get("music"), None);
+    assert_eq!(
+        app.app.modules.states(7, Slot::Maria).await.unwrap().get("music"),
+        None
+    );
 
     pool.close().await;
 }
@@ -539,6 +555,148 @@ async fn two_bots_running_levels_get_a_warning(
 
     assert!(html.contains("Running on more than one bot"), "{html}");
     assert!(html.contains("Levels is on for Zayden and Maria."), "{html}");
+
+    pool.close().await;
+}
+
+fn checkbox_checked(html: &str, id: &str) -> Option<bool> {
+    let needle = format!(r#"id="{id}""#);
+    let (before, after) = html.split_once(&needle)?;
+    let (_, opening) = before.rsplit_once("<input")?;
+    let (rest, _) = after.split_once('>')?;
+    Some(opening.contains(r#"checked="""#) || rest.contains(r#"checked="""#))
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_overlap_warning_ignores_a_present_custom_bot_that_does_not_serve(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    both_bots(&pool).await.unwrap();
+    sqlx::query!(
+        "INSERT INTO applications (application_id, slot, kind, bot_user_id, name, \
+             public_key, token_ct, token_nonce, key_id, registered_by) \
+         VALUES (2000, 'zayden', 'custom', 2001, 'Custom', 'key', '\\x00'::bytea, \
+             '\\x00'::bytea, 1, 1)"
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    join(&pool, 2000).await.unwrap();
+    for application_id in [1, 3, 2000] {
+        offer(&pool, application_id, &["levels"]).await.unwrap();
+    }
+    let app = harness(&pool, Some(3)).await.unwrap();
+
+    let html = app.page("/guild/7").await.unwrap();
+
+    assert!(html.contains("Running on more than one bot"), "{html}");
+    assert!(
+        html.contains(
+            "Levels is on for Zayden and Maria. Members may see it act twice."
+        ),
+        "{html}"
+    );
+    assert!(!html.contains("Custom"), "{html}");
+
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_party_page_for_maria_reads_the_maria_slot(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    both_bots(&pool).await.unwrap();
+    party::settings::set_disabled_kinds(&pool, 7, Slot::Maria, &[
+        party::PromptKind::Dare,
+    ])
+    .await
+    .unwrap();
+    let app = harness(&pool, Some(3)).await.unwrap();
+
+    let maria = app.page("/guild/7/party?bot=maria").await.unwrap();
+    assert!(
+        maria.contains(r#"<input type="hidden" name="bot" value="maria">"#),
+        "{maria}"
+    );
+    assert_eq!(checkbox_checked(&maria, "party-kind-dare"), Some(false));
+    assert_eq!(checkbox_checked(&maria, "party-kind-truth"), Some(true));
+
+    let zayden = app.page("/guild/7/party").await.unwrap();
+    assert!(
+        zayden.contains(r#"<input type="hidden" name="bot" value="zayden">"#),
+        "{zayden}"
+    );
+    assert_eq!(checkbox_checked(&zayden, "party-kind-dare"), Some(true));
+
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn a_settings_header_switch_follows_the_selected_bot(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    both_bots(&pool).await.unwrap();
+    let app = harness(&pool, Some(3)).await.unwrap();
+    app.app.modules.set(7, Slot::Zayden, "music", true).await.unwrap();
+    app.app.modules.set(7, Slot::Maria, "music", true).await.unwrap();
+
+    let html = app.page("/guild/7/music?bot=maria").await.unwrap();
+    assert!(html.contains(r#"action="/guild/7/music/module?bot=maria""#), "{html}");
+    assert!(
+        html.contains(r#"aria-checked="true" aria-label="Music module""#),
+        "{html}"
+    );
+
+    let response = app
+        .post_to("/guild/7/music/module?bot=maria", "guild=7&enabled=false")
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(location(&response), Some("/guild/7/music?bot=maria"));
+    assert_eq!(
+        app.app.modules.states(7, Slot::Maria).await.unwrap().get("music").copied(),
+        Some(false)
+    );
+    assert_eq!(
+        app.app.modules.states(7, Slot::Zayden).await.unwrap().get("music").copied(),
+        Some(true)
+    );
+
+    let zayden = app.page("/guild/7/music").await.unwrap();
+    assert!(zayden.contains(r#"action="/guild/7/music/module""#), "{zayden}");
+
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR", fixtures("custom_seat"))]
+async fn the_overlap_warning_counts_only_the_bot_serving_each_slot(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    both_bots(&pool).await.unwrap();
+    for application_id in [1, 2000] {
+        offer(&pool, application_id, &["levels", "honeypot"]).await.unwrap();
+    }
+    offer(&pool, 3, &["levels"]).await.unwrap();
+    let app = harness(&pool, Some(3)).await.unwrap();
+
+    let html = app.page("/guild/7").await.unwrap();
+
+    assert!(
+        html.contains(
+            "Levels is on for Custom and Maria. Members may see it act twice."
+        ),
+        "{html}"
+    );
+    assert!(!html.contains("Honeypot is on for"), "{html}");
+    assert!(!html.contains("Zayden and"), "{html}");
 
     pool.close().await;
 }
