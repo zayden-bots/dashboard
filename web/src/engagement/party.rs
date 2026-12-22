@@ -3,7 +3,6 @@ use std::str::FromStr;
 
 use party::deck::{self, DeckEntry, Source};
 use party::settings::{self, PartySettings};
-use party::trivia::Period;
 use party::{NewPrompt, PartyError, PromptKind, Rating, Trivia};
 use topcoat::context::Cx;
 use topcoat::router::request::uri;
@@ -405,15 +404,12 @@ pub struct PartyView {
     pub kind: PromptKind,
     pub page: usize,
     pub edit: Option<i64>,
-    pub trivia_period: Period,
-    pub trivia_page: u32,
 }
 
 impl PartyView {
     #[must_use]
     pub fn parse(query: Option<&str>) -> Self {
         let (mut bot, mut kind, mut page, mut edit) = (None, None, None, None);
-        let (mut trivia_period, mut trivia_page) = (None, None);
 
         for (key, value) in
             form_urlencoded::parse(query.unwrap_or_default().as_bytes())
@@ -423,8 +419,6 @@ impl PartyView {
                 "kind" if kind.is_none() => kind = Some(value),
                 "page" if page.is_none() => page = Some(value),
                 "edit" if edit.is_none() => edit = Some(value),
-                "tp" if trivia_period.is_none() => trivia_period = Some(value),
-                "tpage" if trivia_page.is_none() => trivia_page = Some(value),
                 _ => {},
             }
         }
@@ -443,12 +437,6 @@ impl PartyView {
             edit: edit
                 .and_then(|raw| raw.trim().parse::<i64>().ok())
                 .filter(|id| *id > 0),
-            trivia_period: trivia_period
-                .and_then(|raw| Period::from_str(&raw).ok())
-                .unwrap_or(Period::All),
-            trivia_page: trivia_page
-                .and_then(|raw| raw.trim().parse::<u32>().ok())
-                .unwrap_or(0),
         }
     }
 
@@ -466,12 +454,6 @@ impl PartyView {
         );
         if self.page > 1 {
             let _ = write!(href, "&page={}", self.page);
-        }
-        if self.trivia_period != Period::All {
-            let _ = write!(href, "&tp={}", self.trivia_period.as_str());
-        }
-        if self.trivia_page > 0 {
-            let _ = write!(href, "&tpage={}", self.trivia_page);
         }
         if let Some(id) = self.edit {
             let _ = write!(href, "&edit={id}#prompt-editor");

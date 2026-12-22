@@ -1,4 +1,6 @@
 pub mod arcade;
+mod board_view;
+pub mod boards;
 pub mod counting;
 pub mod discover;
 mod display;
@@ -7,7 +9,6 @@ mod error;
 mod form;
 pub mod games;
 pub mod greetings;
-mod leaderboard_view;
 pub mod levels;
 mod parse;
 pub mod party;
@@ -15,6 +16,7 @@ pub mod reaction_roles;
 pub mod roles;
 pub mod trivia;
 
+pub use board_view::{BoardView, offered_scopes};
 pub use display::{
     GATE_KINDS,
     TEXT_KINDS,
@@ -25,13 +27,5 @@ pub use display::{
     role_label,
     unconfigured_channels,
 };
-pub use dto::{
-    CooldownView,
-    GreetingImageInfo,
-    GreetingsView,
-    LeaderboardEntry,
-    LeaderboardPage,
-    ReactionRoleInfo,
-};
+pub use dto::{CooldownView, GreetingImageInfo, GreetingsView, ReactionRoleInfo};
 pub use error::EngagementError;
-pub use leaderboard_view::{GLOBAL_SCOPE, LeaderboardView};

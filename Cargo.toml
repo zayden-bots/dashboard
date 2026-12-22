@@ -145,13 +145,16 @@ redundant_pub_crate = "allow"
 # -- Org repositories (one ref per repository)
 accounts = { git = "https://github.com/zayden-bots/modules" }
 arcade = { git = "https://github.com/zayden-bots/modules" }
+contracts = { git = "https://github.com/zayden-bots/modules" }
 counting = { git = "https://github.com/zayden-bots/modules" }
 deadlock = { git = "https://github.com/zayden-bots/modules" }
 destiny2 = { git = "https://github.com/zayden-bots/modules" }
 discover = { git = "https://github.com/zayden-bots/modules" }
+gambling = { git = "https://github.com/zayden-bots/modules" }
 greetings = { git = "https://github.com/zayden-bots/modules" }
 honeypot = { git = "https://github.com/zayden-bots/modules" }
 hosting = { git = "https://github.com/zayden-bots/modules" }
+jellyfin = { git = "https://github.com/zayden-bots/modules" }
 levels = { git = "https://github.com/zayden-bots/modules" }
 party = { git = "https://github.com/zayden-bots/modules" }
 patreon = { git = "https://github.com/zayden-bots/modules" }

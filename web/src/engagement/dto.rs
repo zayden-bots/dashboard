@@ -1,23 +1,6 @@
 use crate::guild::dto::Tier;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LeaderboardEntry {
-    pub rank: i64,
-    pub user_id: String,
-    pub name: String,
-    pub avatar: Option<String>,
-    pub level: i32,
-    pub xp: i64,
-    pub message_count: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LeaderboardPage {
-    pub entries: Vec<LeaderboardEntry>,
-    pub has_next: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReactionRoleInfo {
     pub channel_id: String,
     pub message_id: String,

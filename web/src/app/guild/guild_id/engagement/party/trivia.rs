@@ -1,12 +1,11 @@
-use party::trivia::{Period, REVEAL_CHOICES};
+use party::trivia::REVEAL_CHOICES;
 use topcoat::Result;
 use topcoat::context::Cx;
-use topcoat::runtime::{PrefetchMode, link_attrs};
 use topcoat::view::{View, ViewExt, attributes, component, view};
 use twilight_model::channel::ChannelType;
 
 use super::{PAGE, PartyAction, TIER_FORM, TIER_ROW_FORM, TRIVIA, TRIVIA_FORM};
-use crate::app::guild::guild_id::engagement::action::{form_action, path_segment};
+use crate::app::guild::guild_id::engagement::action::form_action;
 use crate::app::guild::guild_id::engagement::state::PageState;
 use crate::components::button::{ButtonSize, ButtonVariant, button_variants};
 use crate::components::data_table::{data_cell, data_row, data_table};
@@ -20,28 +19,17 @@ use crate::components::field_row::{
     text_row,
     toggle_row,
 };
-use crate::components::pagination::{
-    pagination,
-    pagination_content,
-    pagination_item,
-    pagination_link,
-    pagination_next,
-    pagination_previous,
-};
 use crate::components::pickers::{Channel, Role, channel_options, role_options};
 use crate::components::save_bar::save_bar;
 use crate::components::select::select;
-use crate::components::tabs::{tabs_list, tabs_trigger};
-use crate::engagement::party::{PartySeat, PartyView};
-use crate::engagement::trivia::{BoardEntry, TriviaPage};
+use crate::engagement::party::PartySeat;
+use crate::engagement::trivia::TriviaPage;
 
 const REVIEW_CHANNEL_KINDS: &[ChannelType] =
     &[ChannelType::GuildText, ChannelType::GuildAnnouncement];
 const CHANNELS_UNAVAILABLE: &str = "Couldn't reach Discord, so the channel list is unavailable. Saving keeps the current value.";
 const ROLES_UNAVAILABLE: &str = "Couldn't reach Discord, so the role list is unavailable. Saving keeps the current value.";
 const TIER_COLUMNS: &[&str] = &["Points", "Role", "Actions"];
-const BOARD_COLUMNS: &[&str] = &["Rank", "Member", "Points"];
-const BOARD_PERIODS: [Period; 3] = [Period::All, Period::Week, Period::Month];
 
 fn role_name(
     roles: &std::result::Result<Vec<crate::auth::RoleInfo>, String>,
@@ -327,142 +315,4 @@ pub(super) async fn tiers_section(
         </section>
     }
     .boxed())
-}
-
-#[component]
-pub(super) async fn trivia_board_section(
-    cx: &Cx,
-    guild_id: &str,
-    party_view: PartyView,
-    trivia: &TriviaPage,
-) -> Result<impl View> {
-    let board = &trivia.board;
-    let segment = path_segment(guild_id);
-    let at = |trivia_period: Period, trivia_page: u32| {
-        let href =
-            PartyView { edit: None, trivia_period, trivia_page, ..party_view }
-                .href(&segment);
-        format!("{href}#{TRIVIA}")
-    };
-    let tabs: Vec<(Period, String)> =
-        BOARD_PERIODS.iter().map(|period| (*period, at(*period, 0))).collect();
-    let previous = (board.page > 0).then(|| at(board.period, board.page - 1));
-    let next = board.has_next.then(|| at(board.period, board.page + 1));
-    let here = at(board.period, board.page);
-    let caption = format!(
-        "{} trivia leaderboard, page {}",
-        board.period.label(),
-        board.page + 1
-    );
-
-    Ok(view! {
-        <section
-            class="settings-section"
-            id="party-trivia-board"
-            aria-labelledby="party-trivia-board-title"
-        >
-            <h2 class="label" id="party-trivia-board-title">"Trivia leaderboard"</h2>
-            <nav aria-label="Trivia leaderboard period">
-                tabs_list(
-                    #[key(period.as_str())]
-                    for (period, href) in &tabs {
-                        tabs_trigger(
-                            active: *period == board.period,
-                            attrs: link_attrs(cx, href.as_str(), PrefetchMode::Intent),
-                            (period.label())
-                        )
-                    }
-                )
-            </nav>
-            if board.entries.is_empty() {
-                empty_state(
-                    title: "No one on the board yet",
-                    text: "Members earn a point for every correct trivia answer."
-                )
-            } else {
-                data_table(
-                    caption: &caption,
-                    columns: BOARD_COLUMNS,
-                    #[key(entry.rank)]
-                    for entry in &board.entries {
-                        board_row(entry: entry)
-                    }
-                )
-            }
-            if board.page > 0 || board.has_next {
-                board_pager(
-                    previous: previous,
-                    next: next,
-                    here: here,
-                    number: board.page + 1
-                )
-            }
-        </section>
-    }
-    .boxed())
-}
-
-#[component]
-async fn board_row(cx: &Cx, entry: &BoardEntry) -> Result<impl View> {
-    Ok(view! {
-        data_row(
-            data_cell(label: "Rank", numeric: true, (entry.rank))
-            data_cell(
-                label: "Member",
-                header: true,
-                match &entry.avatar {
-                    Some(url) => <img
-                        class="w-[32px] h-[32px] rounded-(--radius-full) object-cover shrink-0 bg-wash-2"
-                        src=(url.as_str())
-                        alt=""
-                    >,
-                    None => <span
-                        class="w-[32px] h-[32px] rounded-(--radius-full) object-cover shrink-0 bg-line"
-                    ></span>,
-                }
-                <span class="truncate font-semibold text-text">
-                    (entry.name.as_str())
-                </span>
-            )
-            data_cell(label: "Points", numeric: true, (entry.points))
-        )
-    })
-}
-
-#[component]
-async fn board_pager(
-    cx: &Cx,
-    previous: Option<String>,
-    next: Option<String>,
-    here: String,
-    number: u32,
-) -> Result<impl View> {
-    Ok(view! {
-        pagination(
-            attrs: attributes! { class="mt-5" },
-            pagination_content(
-                if let Some(href) = previous {
-                    pagination_item(
-                        pagination_previous(
-                            attrs: link_attrs(cx, href, PrefetchMode::Intent)
-                        )
-                    )
-                }
-                pagination_item(
-                    pagination_link(
-                        active: true,
-                        attrs: link_attrs(cx, here, PrefetchMode::Intent),
-                        (number)
-                    )
-                )
-                if let Some(href) = next {
-                    pagination_item(
-                        pagination_next(
-                            attrs: link_attrs(cx, href, PrefetchMode::Intent)
-                        )
-                    )
-                }
-            )
-        )
-    })
 }

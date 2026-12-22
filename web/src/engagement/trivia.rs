@@ -1,9 +1,7 @@
-use jiff::Timestamp;
 use party::TriviaSettings;
+use party::trivia::REVEAL_CHOICES;
 use party::trivia::config::{self, Tier};
-use party::trivia::{Period, REVEAL_CHOICES, leaderboard};
 use topcoat::context::Cx;
-use twilight_model::id::Id;
 use zayden_app::applications::Slot;
 
 use super::counting::flag;
@@ -17,7 +15,6 @@ use crate::auth::{
     admin_guild_id,
     app_state,
     db_pool,
-    discord_client,
     guild_admin_context,
     list_guild_channels,
     list_guild_roles,
@@ -37,29 +34,11 @@ form_args! {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BoardEntry {
-    pub rank: i64,
-    pub user_id: i64,
-    pub name: String,
-    pub avatar: Option<String>,
-    pub points: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BoardPage {
-    pub period: Period,
-    pub page: u32,
-    pub entries: Vec<BoardEntry>,
-    pub has_next: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TriviaPage {
     pub settings: TriviaSettings,
     pub tiers: Vec<Tier>,
     pub channels: Result<Vec<ChannelInfo>, String>,
     pub roles: Result<Vec<RoleInfo>, String>,
-    pub board: BoardPage,
 }
 
 fn parse_positive_id(
@@ -99,65 +78,6 @@ fn parse_reveal_secs(raw: &str) -> Result<i32, EngagementError> {
         .ok_or(EngagementError::InvalidRevealSecs)
 }
 
-fn board_user(
-    user: Option<twilight_model::user::User>,
-    user_id: u64,
-) -> (String, Option<String>) {
-    match user {
-        Some(user) => {
-            let avatar = user.avatar.map(|hash| {
-                format!("https://cdn.discordapp.com/avatars/{user_id}/{hash}.png")
-            });
-            (user.global_name.unwrap_or(user.name), avatar)
-        },
-        None => (format!("User {user_id}"), None),
-    }
-}
-
-async fn load_board(
-    cx: &Cx,
-    guild_id: i64,
-    slot: Slot,
-    view: &PartyView,
-) -> Result<BoardPage, EngagementError> {
-    let pool = db_pool(cx)?;
-    let http = discord_client(cx)?;
-    let since = view.trivia_period.current_start(Timestamp::now());
-
-    let page =
-        leaderboard::page(pool, guild_id, slot, since, None, view.trivia_page)
-            .await
-            .map_err(|e| super::party::party_error(e, None))?;
-
-    let mut entries = Vec::with_capacity(page.entries.len());
-    for entry in page.entries {
-        let user_id = entry.user_id.cast_unsigned();
-        let user = match Id::new_checked(user_id) {
-            Some(id) => match http.user(id).await {
-                Ok(resp) => resp.model().await.ok(),
-                Err(_) => None,
-            },
-            None => None,
-        };
-        let (name, avatar) = board_user(user, user_id);
-
-        entries.push(BoardEntry {
-            rank: entry.rank,
-            user_id: entry.user_id,
-            name,
-            avatar,
-            points: entry.points,
-        });
-    }
-
-    Ok(BoardPage {
-        period: view.trivia_period,
-        page: view.trivia_page,
-        entries,
-        has_next: page.has_next,
-    })
-}
-
 pub async fn load_trivia_page(
     cx: &Cx,
     guild: &str,
@@ -188,9 +108,8 @@ pub async fn load_trivia_page(
         .map_err(|e| super::party::party_error(e, None))?;
     let channels = list_guild_channels(cx, guild).await.map_err(|e| e.to_string());
     let roles = list_guild_roles(cx, guild).await.map_err(|e| e.to_string());
-    let board = load_board(cx, guild_id, slot, view).await?;
 
-    Ok(TriviaPage { settings, tiers, channels, roles, board })
+    Ok(TriviaPage { settings, tiers, channels, roles })
 }
 
 pub async fn save_trivia(cx: &Cx, form: &TriviaForm) -> Result<(), EngagementError> {

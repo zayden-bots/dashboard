@@ -144,6 +144,8 @@ fn harness(pool: &PgPool, keyring: bool) -> TestResult<Harness> {
         user_guilds: state.discord.user_guilds,
         users: state.discord.users,
         member_names: state.discord.member_names,
+        member_cards: state.discord.member_cards,
+        server_names: state.discord.server_names,
     };
 
     let recorder = Recorder::default();

@@ -16,6 +16,7 @@ use web::app::admin::d2::loadouts::editor::{EDITOR_TITLE, NEW_LOADOUT_TITLE};
 use web::app::admin::{LOADOUTS_TITLE, SERVERS_TITLE, STATUS_TITLE};
 use web::app::guild::guild_id::engagement::{
     GREETINGS_TITLE,
+    LEADERBOARDS_TITLE,
     LEVELS_TITLE,
     REACTION_ROLES_TITLE,
 };
@@ -56,6 +57,7 @@ const PAGE_TITLES: &[(&str, &str)] = &[
     ("/upgrade", UPGRADE_TITLE),
     ("/account", ACCOUNT_TITLE),
     ("/guild/{guild_id}/levels", LEVELS_TITLE),
+    ("/guild/{guild_id}/leaderboards", LEADERBOARDS_TITLE),
     ("/guild/{guild_id}/reaction-roles", REACTION_ROLES_TITLE),
     ("/guild/{guild_id}/greetings", GREETINGS_TITLE),
     ("/guild/{guild_id}/settings", "Server settings - Zayden Dashboard"),

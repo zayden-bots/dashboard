@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO gambling_guild_members (slot, guild_id, user_id) VALUES ('zayden', 7, 1000)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "a94f76b2c4fc9a324e824216c6bb8a57ac6b1cb92885efd2720ab927de9da9df"
+}

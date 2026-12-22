@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 
-use party::trivia::Period;
 use party::{PromptKind, Rating, Trivia};
 use web::app::guild::guild_id::engagement::party_actions;
 use web::engagement::EngagementError;
@@ -277,12 +276,16 @@ fn party_view_falls_back_to_defaults() {
         bot: Slot::Zayden,
         kind: PromptKind::Truth,
         page: 1,
-        edit: None,
-        trivia_period: Period::All,
-        trivia_page: 0
+        edit: None
     });
 
-    for query in ["page=0", "page=abc", "page=-3", "kind=nope&bot=enzo&edit=zero"] {
+    for query in [
+        "page=0",
+        "page=abc",
+        "page=-3",
+        "kind=nope&bot=enzo&edit=zero",
+        "tp=week&tpage=2",
+    ] {
         assert_eq!(PartyView::parse(Some(query)), view, "{query}");
     }
 }
@@ -302,20 +305,6 @@ fn party_view_href_only_carries_canonical_values() {
         view.href("7"),
         format!(
             "/guild/7/party?bot={}&kind=trivia&page=3&edit=9#prompt-editor",
-            Slot::Maria.as_str()
-        )
-    );
-}
-
-#[test]
-fn party_view_round_trips_the_trivia_board_keys() {
-    let view = PartyView::parse(Some("bot=maria&kind=trivia&tp=week&tpage=2"));
-    assert_eq!(view.trivia_period, Period::Week);
-    assert_eq!(view.trivia_page, 2);
-    assert_eq!(
-        view.href("7"),
-        format!(
-            "/guild/7/party?bot={}&kind=trivia&tp=week&tpage=2",
             Slot::Maria.as_str()
         )
     );

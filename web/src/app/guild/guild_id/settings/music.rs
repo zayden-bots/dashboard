@@ -153,7 +153,7 @@ pub(super) async fn tab(
                         settings.announce_channel_id.as_deref(),
                     ),
                     options: channels(lists, TEXT_KINDS),
-                    help: Some("Leave unset to use the channel /play was run in."),
+                    help: Some("Leave unset to use the channel /music play was run in."),
                     error: sent.error("announce_channel_id")
                 )
                 <p class="field-hint">

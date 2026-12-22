@@ -181,6 +181,8 @@ async fn harness(pool: &PgPool) -> TestResult<Router> {
         user_guilds: state.discord.user_guilds,
         users: state.discord.users,
         member_names: state.discord.member_names,
+        member_cards: state.discord.member_cards,
+        server_names: state.discord.server_names,
     };
 
     for (token, user_id) in [("member-token", 41), ("staff-token", 42)] {

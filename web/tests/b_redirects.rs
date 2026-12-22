@@ -238,6 +238,8 @@ async fn kept_dashboard_and_admin_addresses_send_visitors_to_sign_in() {
         "/guild/7",
         "/guild/7/levels",
         "/guild/7/levels?page=2&scope=global",
+        "/guild/7/leaderboards",
+        "/guild/7/leaderboards?board=levels.xp&scope=global",
         "/guild/7/reaction-roles",
         "/guild/7/greetings",
         "/admin/servers",
@@ -379,6 +381,7 @@ async fn legacy_flags_are_ignored_on_every_page() {
     for page in [
         "/guild/7",
         "/guild/7/levels",
+        "/guild/7/leaderboards",
         "/guild/7/reaction-roles",
         "/guild/7/greetings",
     ] {

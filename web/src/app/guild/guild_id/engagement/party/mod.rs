@@ -4,7 +4,6 @@ mod trivia;
 
 use std::str::FromStr;
 
-use party::trivia::Period;
 use party::{PromptKind, Rating};
 use topcoat::Result;
 use topcoat::context::Cx;
@@ -18,11 +17,12 @@ use zayden_app::applications::Slot;
 
 use self::deck::deck_section;
 use self::settings::{kinds_section, qotd_section};
-use self::trivia::{tiers_section, trivia_board_section, trivia_settings_section};
+use self::trivia::{tiers_section, trivia_settings_section};
 use super::PARTY_TITLE;
 use super::action::{FormAction, not_saved, page_href, path_segment};
 use super::fields::{load_error, load_problem};
 use super::header::page_header;
+use super::leaderboards::board_link;
 use super::state::{Done, PageState, rerender, settle};
 use crate::app::guild::guild_id::guild_id;
 use crate::components::empty_state::empty_state;
@@ -65,6 +65,7 @@ path_param!(action);
 
 const PAGE: &str = "party";
 const TITLE: &str = "Party games";
+const BOARD: &str = "party.trivia";
 
 const KINDS: &str = "party-kinds";
 const QOTD: &str = "party-qotd";
@@ -228,14 +229,7 @@ fn parsed_view(pairs: &[(String, String)], with_edit: bool) -> Option<PartyView>
         None
     };
 
-    Some(PartyView {
-        bot,
-        kind,
-        page: 1,
-        edit,
-        trivia_period: Period::All,
-        trivia_page: 0,
-    })
+    Some(PartyView { bot, kind, page: 1, edit })
 }
 
 #[page(with(Metadata::new().title(PARTY_TITLE)))]
@@ -485,10 +479,11 @@ async fn party_body(
                         trivia: &trivia,
                         state: state
                     )
-                    trivia_board_section(
+                    board_link(
                         guild_id: guild_id,
-                        party_view: party_view,
-                        trivia: &trivia
+                        board: BOARD,
+                        bot: current.slot,
+                        label: "See the trivia leaderboard"
                     )
                 }
             }
@@ -532,8 +527,6 @@ async fn seat_tabs(
                         kind: party_view.kind,
                         page: 1,
                         edit: None,
-                        trivia_period: Period::All,
-                        trivia_page: 0,
                     }.href(&segment);
                     let label = format!(
                         "{} \u{b7} {}",

@@ -14,6 +14,7 @@ use super::ARCADE_TITLE;
 use super::action::{FormAction, page_href, path_segment};
 use super::fields::{load_error, load_problem};
 use super::header::page_header;
+use super::leaderboards::board_link;
 use super::state::{Done, PageState, rerender, settle};
 use crate::app::guild::guild_id::guild_id;
 use crate::components::empty_state::empty_state;
@@ -34,6 +35,7 @@ path_param!(action);
 
 const PAGE: &str = "arcade";
 const TITLE: &str = "Arcade";
+const BOARD: &str = "arcade.pie";
 
 const PIES: &str = "arcade-pies";
 
@@ -165,7 +167,7 @@ async fn arcade_page(
             page_header(
                 guild_id: guild_id,
                 title: TITLE,
-                "Pie catching and the arcade leaderboards. Changes reach Zayden within a minute."
+                "Pie catching and word games. Changes reach Zayden within a minute."
             )
             <p class="field-hint">
                 "Turn the Arcade module on or off on the "
@@ -194,6 +196,12 @@ async fn arcade_page(
                 Ok(page) => {
                     if page.present {
                         pie_section(guild_id: guild_id, page: &page, state: state)
+                        board_link(
+                            guild_id: guild_id,
+                            board: BOARD,
+                            bot: ZAYDEN_ONLY,
+                            label: "See the arcade leaderboards"
+                        )
                     } else {
                         if let Some(failure) = state.any_failure() {
                             form_summary(form: "page", message: failure)

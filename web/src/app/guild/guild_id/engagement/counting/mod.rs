@@ -18,12 +18,13 @@ use topcoat::view::{View, ViewExt, component, view};
 use zayden_app::applications::Slot;
 
 use self::channel::channel_panel;
-use self::extras::{help_section, leaders_section};
+use self::extras::help_section;
 use self::settings::{channels_section, saves_section};
 use super::COUNTING_TITLE;
 use super::action::{FormAction, page_href, path_segment};
 use super::fields::{load_error, load_problem};
 use super::header::page_header;
+use super::leaderboards::board_link;
 use super::state::{Done, PageState, rerender, settle};
 use crate::app::guild::guild_id::guild_id;
 use crate::components::empty_state::empty_state;
@@ -79,11 +80,10 @@ path_param!(action);
 
 const PAGE: &str = "counting";
 const TITLE: &str = "Counting";
+const BOARD: &str = "counting.users";
 
 const CHANNELS: &str = "counting-channels";
 const SAVES: &str = "counting-saves";
-
-const LEADERS: &str = "counting-leaders";
 const HELP: &str = "counting-math";
 
 const ADD_FORM: &str = "counting-add";
@@ -510,7 +510,12 @@ async fn counting_page(
                             )
                         }
                         saves_section(guild_id: guild_id, page: &page, state: state)
-                        leaders_section(page: &page)
+                        board_link(
+                            guild_id: guild_id,
+                            board: BOARD,
+                            bot: Slot::Zayden,
+                            label: "See the counting leaderboards"
+                        )
                         help_section()
                     } else {
                         if let Some(failure) = state.any_failure() {

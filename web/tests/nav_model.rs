@@ -90,6 +90,7 @@ fn the_module_list_keeps_its_labels_links_and_order() {
         ("Server settings", "/guild/7/settings", None),
         ("Greetings", "/guild/7/greetings", Some("greetings")),
         ("Levels", "/guild/7/levels", None),
+        ("Leaderboards", "/guild/7/leaderboards", None),
         ("Reaction roles", "/guild/7/reaction-roles", None),
         ("Family", "/guild/7/family", Some("family")),
         ("Support", "/guild/7/support", Some("ticket")),
@@ -130,7 +131,13 @@ fn the_groups_hold_every_entry_after_server_settings_in_order() {
         .collect();
 
     assert_eq!(groups, [
-        ("Community", vec!["Greetings", "Levels", "Reaction roles", "Family"]),
+        ("Community", vec![
+            "Greetings",
+            "Levels",
+            "Leaderboards",
+            "Reaction roles",
+            "Family"
+        ]),
         ("Support & safety", vec!["Support", "Honeypot"]),
         ("Voice & games", vec![
             "Music",
@@ -160,6 +167,7 @@ fn every_entry_keeps_its_lead() {
         ),
         ("Greetings", ""),
         ("Levels", ""),
+        ("Leaderboards", ""),
         ("Reaction roles", ""),
         ("Family", "Limits for the family and relationship commands."),
         (
@@ -243,4 +251,5 @@ fn configure_links_follow_the_module_id() {
     ]);
     assert_eq!(for_module("palworld"), None);
     assert_eq!(for_module("levels"), None);
+    assert_eq!(for_module("leaderboards"), None);
 }

@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use counting::automation::Rule;
 use counting::automation_store::{self, Liveboard, PositionRole};
 use counting::filter::{self, Filter};
-use counting::leaderboard::{self, Board, Period, Scope};
 use counting::saves::{self, GuildSaves};
 use counting::sequence::Sequence;
 use counting::settings::{self, Added, ChannelConfig, RulesPatch};
@@ -72,11 +71,9 @@ use crate::auth::{
     guild_client,
     list_guild_channels,
     list_guild_roles,
-    web_state,
 };
 use crate::guild::dto::Tier;
 use crate::guild::seat::{ZAYDEN_ONLY, seat};
-use crate::guild::support::display_name;
 use crate::guild::tier::guild_server_tier;
 
 const COUNT_BOUND: i64 = 1_000_000_000_000;
@@ -128,18 +125,6 @@ form_args! {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Leader {
-    pub name: String,
-    pub counts: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Leaders {
-    pub all_time: Vec<Leader>,
-    pub month: Vec<Leader>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CountingPage {
     pub present: bool,
     pub pro: bool,
@@ -148,7 +133,6 @@ pub struct CountingPage {
     pub saves: GuildSaves,
     pub channels: Result<Vec<ChannelInfo>, String>,
     pub roles: Result<Vec<RoleInfo>, String>,
-    pub leaders: Result<Leaders, String>,
     pub extras: HashMap<i64, ChannelExtras>,
 }
 
@@ -297,56 +281,6 @@ async fn is_pro(cx: &Cx, guild_id: i64) -> bool {
     )
 }
 
-async fn leader_rows(
-    cx: &Cx,
-    guild_id: i64,
-    period: Period,
-) -> Result<Vec<(i64, i64)>, EngagementError> {
-    let page = leaderboard::page(
-        db_pool(cx)?,
-        Board::Users,
-        Scope { guild_id, channel_id: None },
-        period,
-        1,
-    )
-    .await
-    .map_err(counting_error)?;
-
-    Ok(page.rows.into_iter().map(|row| (row.id, row.value)).collect())
-}
-
-fn named(rows: &[(i64, i64)], names: &HashMap<i64, String>) -> Vec<Leader> {
-    rows.iter()
-        .map(|(id, counts)| Leader {
-            name: names.get(id).cloned().unwrap_or_default(),
-            counts: *counts,
-        })
-        .collect()
-}
-
-async fn load_leaders(cx: &Cx, guild_id: i64) -> Result<Leaders, EngagementError> {
-    let all_time = leader_rows(cx, guild_id, Period::All).await?;
-    let month = leader_rows(cx, guild_id, Period::Month).await?;
-
-    let discord = &web_state(cx)?.discord;
-    let http = guild_client(cx, guild_id).await?;
-    let mut names = HashMap::new();
-    for (id, _) in all_time.iter().chain(&month) {
-        if !names.contains_key(id) {
-            let name = display_name(
-                discord,
-                &http,
-                guild_id.cast_unsigned(),
-                id.cast_unsigned(),
-            )
-            .await;
-            names.insert(*id, name);
-        }
-    }
-
-    Ok(Leaders { all_time: named(&all_time, &names), month: named(&month, &names) })
-}
-
 pub async fn load_counting_page(
     cx: &Cx,
     guild: &str,
@@ -362,7 +296,6 @@ pub async fn load_counting_page(
             saves: GuildSaves { quarters: 0, cap: 2 },
             channels: Ok(Vec::new()),
             roles: Ok(Vec::new()),
-            leaders: Ok(Leaders { all_time: Vec::new(), month: Vec::new() }),
             extras: HashMap::new(),
         });
     }
@@ -376,7 +309,6 @@ pub async fn load_counting_page(
     let pro = is_pro(cx, guild_id).await;
     let channels = list_guild_channels(cx, guild).await.map_err(|e| e.to_string());
     let roles = list_guild_roles(cx, guild).await.map_err(|e| e.to_string());
-    let leaders = load_leaders(cx, guild_id).await.map_err(|e| e.to_string());
 
     let mut extras = HashMap::new();
     for config in &configs {
@@ -410,7 +342,6 @@ pub async fn load_counting_page(
         saves,
         channels,
         roles,
-        leaders,
         extras,
     })
 }

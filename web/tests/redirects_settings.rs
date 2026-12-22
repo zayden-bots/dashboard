@@ -27,7 +27,7 @@ const FORM: &str = "application/x-www-form-urlencoded";
 type TestResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
 /// Every legacy settings slug and the page it lives on now, for guild 7.
-const MOVED: [(&str, &str); 14] = [
+const MOVED: [(&str, &str); 15] = [
     ("general", "/guild/7/settings"),
     ("ai", "/guild/7/ai"),
     ("family", "/guild/7/family"),
@@ -40,6 +40,7 @@ const MOVED: [(&str, &str); 14] = [
     ("support", "/guild/7/support"),
     ("greetings", "/guild/7/greetings"),
     ("levels", "/guild/7/levels"),
+    ("leaderboards", "/guild/7/leaderboards"),
     ("reaction-roles", "/guild/7/reaction-roles"),
     ("bogus", "/guild/7/settings"),
 ];

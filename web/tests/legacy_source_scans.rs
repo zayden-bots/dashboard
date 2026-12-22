@@ -1,6 +1,6 @@
-//! Source scans over the server code in `src`: the leaderboard asks for one
-//! row past its page, the settings page loads one section at a time, the
-//! shared state stays split by concern and the legal pages need no session.
+//! Source scans over the server code in `src`: the settings page loads one
+//! section at a time, the shared state stays split by concern and the legal
+//! pages need no session.
 
 use std::fs;
 use std::path::Path;
@@ -78,62 +78,6 @@ fn collect(dir: &Path, out: &mut Vec<String>) {
             ));
         }
     }
-}
-
-#[test]
-fn the_leaderboard_does_not_infer_the_next_page() {
-    let page = read("src/app/guild/guild_id/engagement/levels.rs");
-
-    assert!(
-        !page.contains("entries.len() =="),
-        "the page must take has_next from the response, not guess it from the row count"
-    );
-    assert!(
-        !page.contains("PAGE_SIZE"),
-        "the page must not keep its own copy of the page size"
-    );
-    assert!(squeezed(&page).contains("page.has_next"));
-}
-
-#[test]
-fn the_leaderboard_fetches_one_row_past_the_page() {
-    let server = squeezed(&read("src/engagement/levels.rs"));
-
-    assert!(server.contains("let limit = PAGE_SIZE + 1;"));
-    assert!(server.contains("LIMIT $2 OFFSET $3"));
-    assert!(server.contains("LIMIT $3 OFFSET $4"));
-    assert!(
-        !server.contains("LIMIT 10"),
-        "a fixed LIMIT 10 cannot tell a full page from the last"
-    );
-}
-
-#[test]
-fn the_probe_row_never_reaches_the_page() {
-    let server = squeezed(&read("src/engagement/levels.rs"));
-
-    assert!(server.contains("(offset + 1..=offset + PAGE_SIZE).zip(&rows)"));
-    assert!(server.contains("let has_next = rows.len() > entries.len();"));
-}
-
-#[test]
-fn the_pager_escapes_an_empty_page() {
-    let page = squeezed(&read("src/app/guild/guild_id/engagement/levels.rs"));
-    let view = squeezed(&read("src/engagement/leaderboard_view.rs"));
-
-    assert!(page.contains("if board.shows_pager(page.has_next) {"));
-    assert!(page.contains("pagination("));
-    assert!(view.contains("self.page > 1 || has_next"));
-    assert!(!page.contains("entries.is_empty() =>"));
-}
-
-#[test]
-fn the_leaderboard_scan_still_reaches_both_files() {
-    assert!(read("src/engagement/levels.rs").contains("get_leaderboard"));
-    assert!(
-        read("src/app/guild/guild_id/engagement/levels.rs")
-            .contains("fn leaderboard")
-    );
 }
 
 #[test]

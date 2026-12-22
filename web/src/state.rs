@@ -53,6 +53,14 @@ pub type SessionCache = Cache<String, SessionIdentity>;
 pub type UserGuildsCache = Cache<i64, Arc<[CurrentUserGuild]>>;
 pub type SessionUsersCache = Cache<i64, SessionUser>;
 pub type MemberNamesCache = Cache<(u64, u64), String>;
+pub type MemberCardsCache = Cache<(Option<u64>, u64), MemberCard>;
+pub type ServerNamesCache = Cache<u64, String>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberCard {
+    pub name: String,
+    pub avatar: Option<String>,
+}
 
 pub struct OAuthState {
     pub client: DiscordOAuthClient,
@@ -64,6 +72,9 @@ pub struct DiscordState {
     pub user_guilds: UserGuildsCache,
     pub users: SessionUsersCache,
     pub member_names: MemberNamesCache,
+    /// By guild, or `None` for the name a user has outside of any server.
+    pub member_cards: MemberCardsCache,
+    pub server_names: ServerNamesCache,
 }
 
 pub struct IntegrationsState {
@@ -124,6 +135,8 @@ impl WebState {
                 user_guilds: cache(CACHE_TTL),
                 users: cache(USERS_CACHE_TTL),
                 member_names: cache(USERS_CACHE_TTL),
+                member_cards: cache(USERS_CACHE_TTL),
+                server_names: cache(USERS_CACHE_TTL),
             },
             integrations: IntegrationsState {
                 patreon: config.patreon.as_ref().map(|p| PatreonApp {

@@ -1,5 +1,4 @@
 use party::deck::{DeckEntry, Review, Source};
-use party::trivia::Period;
 use party::{PromptKind, Trivia};
 use topcoat::Result;
 use topcoat::context::Cx;
@@ -155,7 +154,6 @@ async fn prompt_editor(
         kind: deck.kind,
         page: deck.page,
         edit: None,
-        ..party_view
     }
     .href(&segment);
 
@@ -340,8 +338,6 @@ async fn guild_table(
                         kind: deck.kind,
                         page: deck.page,
                         edit: Some(entry.prompt.id),
-                        trivia_period: Period::All,
-                        trivia_page: 0,
                     }.href(&segment);
                     guild_row(
                         guild_id: guild_id,
@@ -472,8 +468,6 @@ async fn shared_table(
                         kind: deck.kind,
                         page: deck.page,
                         edit: Some(entry.prompt.id),
-                        trivia_period: Period::All,
-                        trivia_page: 0,
                     }.href(&segment);
                     shared_row(
                         guild_id: guild_id,
@@ -568,15 +562,8 @@ async fn deck_pager(
 ) -> Result<impl View> {
     let segment = path_segment(guild_id);
     let at = |page: usize| {
-        PartyView {
-            bot: current.slot,
-            kind: deck.kind,
-            page,
-            edit: None,
-            trivia_period: Period::All,
-            trivia_page: 0,
-        }
-        .href(&segment)
+        PartyView { bot: current.slot, kind: deck.kind, page, edit: None }
+            .href(&segment)
     };
     let previous = (deck.page > 1).then(|| at(deck.page - 1));
     let next = deck.has_next.then(|| at(deck.page.saturating_add(1)));

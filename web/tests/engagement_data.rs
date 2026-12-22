@@ -31,6 +31,7 @@ use twilight_model::id::Id;
 use twilight_model::user::CurrentUserGuild;
 use url::form_urlencoded;
 use web::auth::SessionUser;
+use web::engagement::boards::load_boards;
 use web::engagement::greetings::{
     AddGreetingImageForm,
     GreetingChannelForm,
@@ -49,7 +50,6 @@ use web::engagement::greetings::{
 use web::engagement::levels::{
     BlockedChannelForm,
     add_blocked_channel,
-    get_leaderboard,
     load_blocked_channels,
     remove_blocked_channel,
 };
@@ -62,17 +62,19 @@ use web::engagement::reaction_roles::{
     remove_reaction_role,
 };
 use web::engagement::{
+    BoardView,
     CooldownView,
     EngagementError,
     GreetingImageInfo,
     GreetingsView,
-    LeaderboardView,
 };
 use web::guild::dto::Tier as Plan;
 use web::state::{DiscordState, SessionUsersCache, UserGuildsCache, WebState};
 use web::util::server_error_text;
+use zayden_app::applications::Slot;
 use zayden_app::config::BotConfig;
 use zayden_app::entitlement::{EntitlementScope, Tier};
+use zayden_app::guilds::GuildPresence;
 use zayden_app::state::AppState as ZaydenAppState;
 
 type TestResult<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
@@ -82,6 +84,7 @@ const ADMIN: &str = "session=admin-token";
 const MEMBER: &str = "session=member-token";
 const OPERATOR: &str = "session=operator-token";
 const APP_ID: u64 = 123_456_789;
+const MARIA_ID: u64 = 987_654_321;
 const AVATAR: &str = "abcdef0123456789abcdef0123456789";
 
 path_param!(guild);
@@ -351,48 +354,40 @@ fn done(result: std::result::Result<(), EngagementError>) -> String {
     render(result, |()| "ok".to_owned())
 }
 
-#[route(GET "/test/levels/{guild}")]
-async fn levels(cx: &Cx) -> Result<String> {
+/// One line per part: the address shown, the tabs and the rows.
+#[route(GET "/test/boards/{guild}")]
+async fn board_page(cx: &Cx) -> Result<String> {
     let guild: &str = guild(cx);
-    let view = LeaderboardView::from_request(cx);
+    let view = BoardView::from_request(cx);
 
-    Ok(render(get_leaderboard(cx, guild, view.global, view.page).await, |page| {
-        let entries = page
-            .entries
+    Ok(render(load_boards(cx, guild, &view).await, |page| {
+        let bots: Vec<_> = page
+            .bots
             .iter()
-            .map(|e| {
-                format!(
-                    "{}|{}|{}|{}|{}|{}|{}",
-                    e.rank,
-                    e.user_id,
-                    e.name,
-                    e.avatar.as_deref().unwrap_or("-"),
-                    e.level,
-                    e.xp,
-                    e.message_count
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(";");
-        format!("next={};{entries}", page.has_next)
-    }))
-}
-
-#[route(GET "/test/levels-raw/{guild}/{action}")]
-async fn levels_raw(cx: &Cx) -> Result<String> {
-    let guild: &str = guild(cx);
-    let page: i32 = action(cx).parse().unwrap_or(1);
-
-    Ok(render(get_leaderboard(cx, guild, false, page).await, |page| {
-        format!(
-            "{} next={}",
-            page.entries
-                .iter()
-                .map(|e| e.rank.to_string())
-                .collect::<Vec<_>>()
-                .join(","),
-            page.has_next
-        )
+            .map(|bot| format!("{}={}", bot.name, bot.view.href(guild)))
+            .collect();
+        let groups: Vec<_> = page.groups.iter().map(|group| group.name).collect();
+        let mut lines = vec![
+            format!("at {}", page.view.href(guild)),
+            format!("bots {}", bots.join(" ")),
+            format!("groups {}", groups.join(" ")),
+            format!("board {}", page.board.map_or("-", |board| board.key)),
+            format!("next {}", page.has_next),
+        ];
+        lines.extend(page.rows.iter().map(|row| {
+            let extra: Vec<_> = row.extra.iter().map(ToString::to_string).collect();
+            format!(
+                "{}|{}|{}|{}|{}|{}|{}",
+                row.rank,
+                row.subject.label(),
+                row.label,
+                row.avatar.as_deref().unwrap_or("-"),
+                row.value,
+                extra.join(","),
+                row.live
+            )
+        }));
+        lines.join("\n")
     }))
 }
 
@@ -555,7 +550,7 @@ async fn greetings_post(
     Ok(done(result))
 }
 
-fn config() -> BotConfig {
+fn config(maria_id: Option<u64>) -> BotConfig {
     BotConfig {
         discord_token: SecretString::from("test-bot-token"),
         bungie_api_key: None,
@@ -571,7 +566,7 @@ fn config() -> BotConfig {
         zayden_guild: 0,
         llamad2_guild: 0,
         zayden_id: APP_ID,
-        maria_id: None,
+        maria_id,
         auto_leave: false,
         error_log_webhook: None,
         normal_log_webhook: None,
@@ -665,10 +660,14 @@ struct Harness {
 }
 
 async fn harness(pool: PgPool) -> TestResult<Harness> {
+    harness_with(pool, None).await
+}
+
+async fn harness_with(pool: PgPool, maria_id: Option<u64>) -> TestResult<Harness> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     let discord = Discord::start()?;
-    let config = config();
+    let config = config(maria_id);
     let app = Arc::new(ZaydenAppState::new(pool.clone(), &config));
     let mut state = WebState::new(Arc::clone(&app), &config)?;
     state.discord = DiscordState {
@@ -682,6 +681,8 @@ async fn harness(pool: PgPool) -> TestResult<Harness> {
         user_guilds: state.discord.user_guilds,
         users: state.discord.users,
         member_names: state.discord.member_names,
+        member_cards: state.discord.member_cards,
+        server_names: state.discord.server_names,
     };
     seed_guilds(&state.discord.user_guilds).await;
     seed_users(&state.discord.users, &[41, 43, 44]).await;
@@ -696,8 +697,7 @@ async fn harness(pool: PgPool) -> TestResult<Harness> {
 
     let base = web::router()
         .with(state)
-        .route(levels)
-        .route(levels_raw)
+        .route(board_page)
         .route(rr_list)
         .route(rr_page)
         .route(rr_post)
@@ -752,6 +752,60 @@ impl Harness {
         fields: &[(&str, &str)],
     ) -> TestResult<String> {
         self.post(path, fields, Some(ADMIN)).await
+    }
+
+    /// The rows of a board, without the lines about the tabs.
+    async fn rows(&self, query: &str) -> TestResult<Vec<String>> {
+        let page = self.admin(&format!("/test/boards/7?{query}")).await?;
+        Ok(page
+            .lines()
+            .filter(|line| line.starts_with(|c: char| c.is_ascii_digit()))
+            .map(str::to_owned)
+            .collect())
+    }
+
+    /// The line of a board page that starts with `name`, without it.
+    async fn line(&self, name: &str, query: &str) -> TestResult<String> {
+        let page = self.admin(&format!("/test/boards/7?{query}")).await?;
+        page.lines()
+            .find_map(|line| line.strip_prefix(name))
+            .map(|line| line.trim().to_owned())
+            .ok_or_else(|| format!("no `{name}` line: {page}").into())
+    }
+
+    async fn seat(&self, guild: i64, application: u64) -> TestResult<()> {
+        GuildPresence::joined(
+            &self.pool,
+            guild,
+            application.cast_signed(),
+            Timestamp::now(),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn turn_off(&self, slot: Slot, module: &str) -> TestResult<()> {
+        sqlx::query!(
+            "INSERT INTO guild_slot_modules (guild_id, slot, module, enabled) \
+             VALUES (7, $1, $2, FALSE)",
+            slot.as_str(),
+            module
+        )
+        .execute(&self.pool)
+        .await?;
+        self.app.modules.invalidate_all();
+        Ok(())
+    }
+
+    fn paths(&self, prefix: &str) -> Vec<String> {
+        let mut paths: Vec<_> = self
+            .discord
+            .hits("GET", prefix)
+            .into_iter()
+            .map(|hit| hit.path)
+            .collect();
+        paths.sort();
+        paths
     }
 
     async fn seed_guild(&self, id: i64) -> TestResult<()> {
@@ -879,25 +933,43 @@ async fn body_text(response: Response) -> TestResult<String> {
     Ok(String::from_utf8(bytes.to_vec())?)
 }
 
-#[sqlx::test(migrator = "schema::MIGRATOR")]
-async fn the_leaderboard_pages_ten_members_and_names_them_from_discord(
-    pool: PgPool,
-) {
-    let app = harness(pool).await.unwrap();
-    app.seed_guild(7).await.unwrap();
-    app.seed_guild(9).await.unwrap();
+fn named_member(user: &str, nick: Option<&str>) -> String {
+    let nick = nick.map_or_else(|| "null".to_owned(), |nick| format!("\"{nick}\""));
+    format!(
+        r#"{{"user":{user},"nick":{nick},"avatar":null,"roles":[],"joined_at":"2020-01-01T00:00:00.000000+00:00","premium_since":null,"deaf":false,"mute":false,"flags":0}}"#
+    )
+}
+
+fn level_row(rank: u32, name: &str, level: i32, xp: i32, messages: i64) -> String {
+    format!(
+        "{rank}|Member|{name}|-|{level}|{},{messages}|false",
+        total_xp(level, xp)
+    )
+}
+
+/// Twelve members on guild 7's board, a thirteenth on guild 9's and a fourteenth
+/// with only XP carried over from servers the bot has left.
+async fn seed_levels(app: &Harness) -> TestResult<()> {
+    app.seat(7, APP_ID).await?;
+    app.seed_guild(9).await?;
     for i in 0..14_i64 {
-        app.seed_user(1000 + i).await.unwrap();
+        app.seed_user(1000 + i).await?;
     }
-    for i in 0..12_i64 {
-        let level = 20 - i32::try_from(i).unwrap();
-        let xp = 100 - i32::try_from(i).unwrap();
-        seed_guild_level(&app.pool, "zayden", 7, 1000 + i, level, xp, 50 + i)
-            .await
-            .unwrap();
+    for i in 0..12_i32 {
+        let id = i64::from(i);
+        seed_guild_level(
+            &app.pool,
+            "zayden",
+            7,
+            1000 + id,
+            20 - i,
+            100 - i,
+            50 + id,
+        )
+        .await?;
     }
-    seed_guild_level(&app.pool, "zayden", 9, 1012, 90, 5000, 1).await.unwrap();
-    seed_guild_level(&app.pool, "maria", 7, 1012, 99, 0, 999).await.unwrap();
+    seed_guild_level(&app.pool, "zayden", 9, 1012, 90, 5000, 1).await?;
+    seed_guild_level(&app.pool, "maria", 7, 1012, 99, 0, 999).await?;
     for (slot, user, total, messages) in [
         ("zayden", 1011_i64, total_xp(40, 30) - total_xp(9, 89), 7_i64),
         ("zayden", 1013, total_xp(30, 5), 3),
@@ -912,119 +984,339 @@ async fn the_leaderboard_pages_ten_members_and_names_them_from_discord(
             messages
         )
         .execute(&app.pool)
+        .await?;
+    }
+    Ok(())
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn a_board_pages_ten_rows_and_names_only_those(pool: PgPool) {
+    let app = harness(pool).await.unwrap();
+    seed_levels(&app).await.unwrap();
+
+    let first = app.admin("/test/boards/7").await.unwrap();
+    let lines: Vec<_> = first.lines().collect();
+    assert_eq!(lines[..5], [
+        "at /guild/7/leaderboards?board=levels.xp",
+        "bots Zayden=/guild/7/leaderboards?board=levels.xp",
+        "groups levels gambling counting arcade trivia jellyfin",
+        "board levels.xp",
+        "next true",
+    ]);
+    assert_eq!(lines.len(), 15, "{first}");
+    assert_eq!(lines[5], level_row(1, "User 1000", 20, 100, 50));
+    assert_eq!(lines[14], level_row(10, "User 1009", 11, 91, 59));
+    assert_eq!(
+        app.paths("/guilds/7/members/"),
+        (1000..1010).map(|id| format!("/guilds/7/members/{id}")).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        app.paths("/users/"),
+        (1000..1010).map(|id| format!("/users/{id}")).collect::<Vec<_>>()
+    );
+
+    assert_eq!(app.rows("page=2").await.unwrap(), [
+        level_row(11, "User 1010", 10, 90, 60),
+        level_row(12, "User 1011", 9, 89, 61),
+    ]);
+    assert_eq!(app.line("next", "page=2").await.unwrap(), "false");
+    assert_eq!(app.rows("page=3").await.unwrap(), [""; 0]);
+    assert_eq!(
+        app.line("at", "page=3").await.unwrap(),
+        "/guild/7/leaderboards?board=levels.xp&page=3"
+    );
+    assert_eq!(app.rows("page=99999999999").await.unwrap(), [""; 0]);
+
+    let world = app.rows("scope=global").await.unwrap();
+    assert_eq!(world.len(), 10);
+    assert_eq!(world[0], level_row(1, "User 1012", 90, 5000, 1));
+    assert_eq!(world[1], level_row(2, "User 1011", 40, 30, 68));
+    assert_eq!(world[2], level_row(3, "User 1013", 30, 5, 3));
+    assert_eq!(world[3], level_row(4, "User 1000", 20, 100, 50));
+    let world = app.rows("scope=global&page=2").await.unwrap();
+    assert_eq!(world.len(), 4);
+    assert_eq!(world[3], level_row(14, "User 1010", 10, 90, 60));
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn a_board_reads_each_parameter_once_and_replaces_what_it_cannot_show(
+    pool: PgPool,
+) {
+    let app = harness(pool).await.unwrap();
+    seed_levels(&app).await.unwrap();
+
+    for (query, shown) in [
+        ("board=nope&page=2", "?board=levels.xp"),
+        ("board=levels.xp&board=arcade.pie", "?board=levels.xp"),
+        (
+            "scope=global&scope=x&page=2&page=9",
+            "?board=levels.xp&scope=global&page=2",
+        ),
+        ("scope=nope&page=-4", "?board=levels.xp"),
+        ("scope=channel&board=counting.users", "?board=counting.users"),
+        ("period=month", "?board=levels.xp"),
+        ("board=counting.users&period=month", "?board=counting.users&period=month"),
+        ("board=counting.current&period=month", "?board=counting.current"),
+        (
+            "board=party.trivia&scope=global&period=week",
+            "?board=party.trivia&period=week",
+        ),
+        ("board=jellyfin.all&scope=global", "?board=jellyfin.all"),
+        ("guild=9", "?board=levels.xp"),
+        ("bot=maria", "?bot=maria"),
+    ] {
+        assert_eq!(
+            app.line("at", query).await.unwrap(),
+            format!("/guild/7/leaderboards{shown}"),
+            "{query}"
+        );
+    }
+
+    let first = app.rows("").await.unwrap();
+    assert_eq!(app.rows("guild=9&guild_id=9").await.unwrap(), first);
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn every_board_answers_in_every_scope_and_period_it_offers(pool: PgPool) {
+    let app = harness(pool).await.unwrap();
+    app.seat(7, APP_ID).await.unwrap();
+
+    for (group, boards) in [
+        ("levels", vec!["levels.xp"]),
+        ("gambling", vec![
+            "gambling.coins",
+            "gambling.gems",
+            "gambling.eggplants",
+            "gambling.lottotickets",
+            "gambling.higherlower",
+            "gambling.weekly_higherlower",
+        ]),
+        ("counting", vec!["counting.users", "counting.high", "counting.total"]),
+        ("arcade", vec!["arcade.pie", "arcade.hangman", "arcade.scramble"]),
+        ("trivia", vec!["party.trivia"]),
+        ("jellyfin", vec!["jellyfin.all", "jellyfin.guess", "jellyfin.trivia"]),
+    ] {
+        for board in boards {
+            // The global counting pages outlive one test's database.
+            let scopes: &[&str] =
+                if group == "counting" { &[""] } else { &["", "&scope=global"] };
+            for scope in scopes {
+                for period in ["", "&period=week", "&period=month"] {
+                    let query = format!("board={board}{scope}{period}");
+                    let shown = app.line("board", &query).await.unwrap();
+                    assert_eq!(shown, board, "{query}");
+                }
+            }
+        }
+    }
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn every_board_needs_an_admin_of_the_server(pool: PgPool) {
+    let app = harness(pool).await.unwrap();
+    seed_levels(&app).await.unwrap();
+
+    for scope in ["", "?scope=global", "?board=counting.users&scope=global"] {
+        let path = format!("/test/boards/7{scope}");
+        assert_eq!(
+            app.text(&path, Some(MEMBER)).await.unwrap(),
+            shown("forbidden"),
+            "{path}"
+        );
+        assert_eq!(
+            app.text(&path, None).await.unwrap(),
+            shown("unauthenticated"),
+            "{path}"
+        );
+        assert_eq!(
+            app.admin(&format!("/test/boards/9{scope}")).await.unwrap(),
+            shown("forbidden"),
+            "{path}"
+        );
+        assert_eq!(
+            app.admin(&format!("/test/boards/abc{scope}")).await.unwrap(),
+            shown("invalid guild id"),
+            "{path}"
+        );
+    }
+    assert_eq!(app.paths("/users/"), [""; 0]);
+    assert_eq!(app.paths("/guilds/"), [""; 0]);
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn members_are_named_by_the_server_then_by_discord_and_only_found_names_stay(
+    pool: PgPool,
+) {
+    let app = harness(pool).await.unwrap();
+    seed_levels(&app).await.unwrap();
+    app.discord.get(
+        "/guilds/7/members/1000",
+        &named_member(
+            &user_json(1000, "alice", Some("Alice A"), Some(AVATAR)),
+            Some("Ally"),
+        ),
+    );
+    app.discord.get(
+        "/guilds/7/members/1001",
+        &named_member(&user_json(1001, "bob", Some("Bob B"), None), None),
+    );
+    app.discord.get(
+        "/guilds/7/members/1002",
+        &named_member(&user_json(1002, "carol", None, None), None),
+    );
+    app.discord.get(
+        "/users/1003",
+        &user_json(1003, "dave", None, Some(&format!("a_{AVATAR}"))),
+    );
+    app.discord.reply("GET", "/users/1004", 500, "{}");
+    app.discord.get("/users/1005", "not json");
+    app.discord.get("/users/1000", &user_json(1000, "alice", Some("Alice A"), None));
+
+    let names = |rows: Vec<String>| {
+        rows.iter()
+            .take(6)
+            .map(|row| row.split('|').skip(2).take(2).collect::<Vec<_>>().join(" "))
+            .collect::<Vec<_>>()
+    };
+    let expected = [
+        format!("Ally https://cdn.discordapp.com/avatars/1000/{AVATAR}.png"),
+        "Bob B -".to_owned(),
+        "carol -".to_owned(),
+        format!("dave https://cdn.discordapp.com/avatars/1003/a_{AVATAR}.png"),
+        "User 1004 -".to_owned(),
+        "User 1005 -".to_owned(),
+    ];
+    assert_eq!(names(app.rows("").await.unwrap()), expected);
+    assert_eq!(app.discord.count("GET", "/users/1000"), 0);
+
+    app.discord.get("/users/1004", &user_json(1004, "erin", None, None));
+    let again = names(app.rows("").await.unwrap());
+    assert_eq!(again[..4], expected[..4]);
+    assert_eq!(again[4], "erin -");
+    for (path, lookups) in [
+        ("/guilds/7/members/1000", 1),
+        ("/guilds/7/members/1003", 1),
+        ("/users/1003", 1),
+        ("/guilds/7/members/1004", 2),
+        ("/users/1004", 2),
+        ("/users/1005", 2),
+    ] {
+        assert_eq!(app.discord.count("GET", path), lookups, "{path}");
+    }
+
+    let world = app.rows("scope=global").await.unwrap();
+    assert!(world[3].starts_with("4|Member|Alice A|-|"), "{world:?}");
+    assert_eq!(app.discord.count("GET", "/users/1000"), 1);
+    assert_eq!(app.discord.count("GET", "/guilds/7/members/1012"), 0);
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn each_bot_offers_its_own_boards_without_the_modules_that_are_off(
+    pool: PgPool,
+) {
+    let app = harness_with(pool, Some(MARIA_ID)).await.unwrap();
+
+    let nobody = app.admin("/test/boards/7").await.unwrap();
+    assert_eq!(
+        nobody,
+        "at /guild/7/leaderboards\nbots \ngroups \nboard -\nnext false"
+    );
+
+    app.seat(7, MARIA_ID).await.unwrap();
+    assert_eq!(app.line("board", "").await.unwrap(), "-");
+    assert_eq!(
+        app.line("bots", "").await.unwrap(),
+        "Maria=/guild/7/leaderboards?bot=maria&board=party.trivia"
+    );
+
+    app.seat(7, APP_ID).await.unwrap();
+    assert_eq!(
+        app.line("bots", "board=arcade.pie&page=2").await.unwrap(),
+        "Zayden=/guild/7/leaderboards?board=arcade.pie \
+         Maria=/guild/7/leaderboards?bot=maria&board=party.trivia"
+    );
+    assert_eq!(app.line("groups", "bot=maria").await.unwrap(), "trivia");
+    assert_eq!(
+        app.line("board", "bot=maria&board=levels.xp").await.unwrap(),
+        "party.trivia"
+    );
+
+    app.turn_off(Slot::Maria, "party").await.unwrap();
+    assert_eq!(app.line("board", "bot=maria").await.unwrap(), "-");
+    assert_eq!(
+        app.line("bots", "bot=maria").await.unwrap(),
+        "Zayden=/guild/7/leaderboards?board=levels.xp"
+    );
+    assert_eq!(
+        app.line("board", "board=party.trivia").await.unwrap(),
+        "party.trivia"
+    );
+
+    for module in ["gambling", "counting", "arcade", "party", "jellyfin"] {
+        app.turn_off(Slot::Zayden, module).await.unwrap();
+    }
+    assert_eq!(app.line("groups", "").await.unwrap(), "levels");
+    assert_eq!(app.line("board", "board=arcade.pie").await.unwrap(), "levels.xp");
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn counting_boards_name_channels_here_and_servers_globally(pool: PgPool) {
+    let app = harness(pool).await.unwrap();
+    app.guild_directory(7);
+    app.seat(7, APP_ID).await.unwrap();
+    app.seed_guild(9).await.unwrap();
+    for (guild, channel, count) in [(7, 21, 1500), (7, 99, 12), (9, 90, 40)] {
+        counting::settings::add_channel(
+            &app.pool,
+            Slot::Zayden,
+            guild,
+            channel,
+            true,
+        )
+        .await
+        .unwrap();
+        counting::settings::update_rules(
+            &app.pool,
+            guild,
+            channel,
+            counting::settings::RulesPatch {
+                global_listed: Some(true),
+                ..counting::settings::RulesPatch::default()
+            },
+        )
+        .await
+        .unwrap();
+        sqlx::query!(
+            "UPDATE counting_channels SET idx = $2 WHERE channel_id = $1",
+            channel,
+            count
+        )
+        .execute(&app.pool)
         .await
         .unwrap();
     }
+    app.discord.get("/guilds/7", &guild_json(7, 1));
 
-    app.discord.get(
-        "/users/1000",
-        &user_json(1000, "alice", Some("Alice A"), Some(AVATAR)),
-    );
-    app.discord.get("/users/1001", &user_json(1001, "bob", None, None));
-    app.discord.reply("GET", "/users/1002", 500, "{}");
-    app.discord.get(
-        "/users/1003",
-        &user_json(1003, "carol", None, Some(&format!("a_{AVATAR}"))),
-    );
-    app.discord.get("/users/1004", "not json");
+    assert_eq!(app.rows("board=counting.current").await.unwrap(), [
+        "1|Channel|#chat|-|1500||false",
+        "2|Channel|#unknown (99)|-|12||false",
+    ]);
+    assert_eq!(app.rows("board=counting.high").await.unwrap(), [
+        "1|Channel|#chat|-|1500||true",
+        "2|Channel|#unknown (99)|-|12||true",
+    ]);
 
-    let first = app.admin("/test/levels/7").await.unwrap();
-    let rows: Vec<&str> = first.split(';').collect();
-    assert_eq!(rows.len(), 11, "{first}");
-    assert_eq!(rows[0], "next=true");
-    assert_eq!(
-        rows[1],
-        format!(
-            "1|1000|Alice A|https://cdn.discordapp.com/avatars/1000/{AVATAR}.png|20|100|50"
-        )
-    );
-    assert_eq!(rows[2], "2|1001|bob|-|19|99|51");
-    assert_eq!(rows[3], "3|1002|User 1002|-|18|98|52");
-    assert_eq!(
-        rows[4],
-        format!(
-            "4|1003|carol|https://cdn.discordapp.com/avatars/1003/a_{AVATAR}.png|17|97|53"
-        )
-    );
-    assert_eq!(rows[5], "5|1004|User 1004|-|16|96|54");
-    assert_eq!(rows[10], "10|1009|User 1009|-|11|91|59");
-    assert_eq!(
-        app.discord
-            .hits("GET", "/users/")
-            .iter()
-            .map(|h| h.path.clone())
-            .collect::<Vec<_>>(),
-        (1000..1010).map(|id| format!("/users/{id}")).collect::<Vec<_>>()
-    );
-    assert_eq!(app.discord.count("GET", "/users/1010"), 0);
-
-    let second = app.admin("/test/levels/7?page=2").await.unwrap();
-    assert_eq!(
-        second,
-        "next=false;11|1010|User 1010|-|10|90|60;12|1011|User 1011|-|9|89|61"
-    );
-    assert_eq!(app.admin("/test/levels/7?page=3").await.unwrap(), "next=false;");
-
-    assert_eq!(app.admin("/test/levels/7?page=1&scope=guild").await.unwrap(), first);
-    assert_eq!(app.admin("/test/levels/7?page=0").await.unwrap(), first);
-    assert_eq!(app.admin("/test/levels/7?page=-4").await.unwrap(), first);
-    assert_eq!(app.admin("/test/levels/7?page=x&scope=nope").await.unwrap(), first);
-    assert_eq!(
-        app.admin("/test/levels-raw/7/-3").await.unwrap(),
-        "1,2,3,4,5,6,7,8,9,10 next=true"
-    );
-    assert_eq!(app.admin("/test/levels-raw/7/2").await.unwrap(), "11,12 next=false");
-
-    let global = app.admin("/test/levels/7?scope=global").await.unwrap();
-    let global_rows: Vec<&str> = global.split(';').collect();
-    assert_eq!(global_rows.len(), 11, "{global}");
-    assert_eq!(global_rows[0], "next=true");
-    assert_eq!(global_rows[1], "1|1012|User 1012|-|90|5000|1");
-    assert_eq!(global_rows[2], "2|1011|User 1011|-|40|30|68");
-    assert_eq!(global_rows[3], "3|1013|User 1013|-|30|5|3");
-    assert_eq!(
-        global_rows[4],
-        format!(
-            "4|1000|Alice A|https://cdn.discordapp.com/avatars/1000/{AVATAR}.png|20|100|50"
-        )
-    );
-    assert_eq!(global_rows[5], "5|1001|bob|-|19|99|51");
-    assert_eq!(global_rows[10], "10|1006|User 1006|-|14|94|56");
-    assert_eq!(
-        app.admin("/test/levels/7?scope=global&page=2").await.unwrap(),
-        "next=false;11|1007|User 1007|-|13|93|57;12|1008|User 1008|-|12|92|58;\
-         13|1009|User 1009|-|11|91|59;14|1010|User 1010|-|10|90|60"
-    );
-    assert_eq!(
-        app.admin("/test/levels/7?scope=global&page=3").await.unwrap(),
-        "next=false;"
-    );
-
-    assert_eq!(app.admin("/test/levels/7?page=2&page=3").await.unwrap(), second);
-    assert_eq!(
-        app.admin("/test/levels/7?scope=global&scope=guild&page=2&page=9")
-            .await
-            .unwrap(),
-        app.admin("/test/levels/7?scope=global&page=2").await.unwrap()
-    );
-    assert_eq!(app.admin("/test/levels/7?page=%32").await.unwrap(), second);
-
-    assert_eq!(
-        app.text("/test/levels/7", Some(MEMBER)).await.unwrap(),
-        shown("forbidden")
-    );
-    assert_eq!(
-        app.text("/test/levels/7?scope=global", Some(MEMBER)).await.unwrap(),
-        shown("forbidden")
-    );
-    assert_eq!(
-        app.text("/test/levels/7", None).await.unwrap(),
-        shown("unauthenticated")
-    );
-    assert_eq!(
-        app.admin("/test/levels/abc").await.unwrap(),
-        shown("invalid guild id")
-    );
+    let world = app.rows("board=counting.current&scope=global").await.unwrap();
+    assert_eq!(world, [
+        "1|Server|Guild 7|-|1500||false",
+        "2|Server|Unknown server|-|40||false",
+        "3|Server|Guild 7|-|12||false",
+    ]);
+    app.discord.get("/guilds/9", &guild_json(9, 1));
+    let found = app.discord.count("GET", "/guilds/7");
+    let again = app.rows("board=counting.current&scope=global").await.unwrap();
+    assert_eq!(again[1], "2|Server|Guild 9|-|40||false");
+    assert_eq!(app.discord.count("GET", "/guilds/7"), found);
 }
 
 #[sqlx::test(migrator = "schema::MIGRATOR")]
@@ -2123,7 +2415,7 @@ async fn every_engagement_call_refuses_the_signed_out_and_non_admins(pool: PgPoo
         );
     }
 
-    for path in ["/test/greetings-view/7", "/test/rr/list/7", "/test/levels/7"] {
+    for path in ["/test/greetings-view/7", "/test/rr/list/7", "/test/boards/7"] {
         assert_eq!(
             app.text(path, None).await.unwrap(),
             shown("unauthenticated"),

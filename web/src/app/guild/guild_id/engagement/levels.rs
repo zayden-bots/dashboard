@@ -2,55 +2,46 @@ use topcoat::Result;
 use topcoat::context::Cx;
 use topcoat::metadata::Metadata;
 use topcoat::router::content::Form;
-use topcoat::router::error::not_found;
+use topcoat::router::error::{not_found, redirect_permanent};
+use topcoat::router::request::uri;
 use topcoat::router::{page, path_param};
-use topcoat::runtime::{PrefetchMode, link_attrs};
-use topcoat::view::{View, ViewExt, attributes, component, suspense, view};
+use topcoat::view::{View, ViewExt, component, view};
+use url::form_urlencoded;
 
 use super::LEVELS_TITLE;
-use super::action::{FormAction, form_action, page_href, path_segment};
+use super::action::{FormAction, form_action, page_href};
 use super::fields::{load_error, load_problem};
 use super::header::page_header;
+use super::leaderboards::board_link;
 use super::state::{Done, PageState, rerender, settle};
 use crate::app::guild::guild_id::guild_id;
+use crate::auth::admin_guild_id;
 use crate::components::button::{ButtonSize, ButtonVariant, button_variants};
 use crate::components::confirm_dialog::confirm_dialog;
 use crate::components::data_table::{data_cell, data_row, data_table};
-use crate::components::empty_state::empty_state;
 use crate::components::field_row::{form_summary, select_row};
 use crate::components::flash::flash;
-use crate::components::pagination::{
-    pagination,
-    pagination_content,
-    pagination_item,
-    pagination_link,
-    pagination_next,
-    pagination_previous,
-};
 use crate::components::pickers::{Channel, channel_options};
-use crate::components::shape_skeleton::{SkeletonShape, shape_skeleton};
-use crate::components::tabs::{tabs_list, tabs_trigger};
 use crate::engagement::levels::{
     BlockedChannelForm,
     BlockedChannelsView,
     add_blocked_channel,
-    get_leaderboard,
     load_blocked_channels,
     remove_blocked_channel,
 };
 use crate::engagement::{
+    BoardView,
     EngagementError,
     GATE_KINDS,
-    LeaderboardEntry,
-    LeaderboardView,
     channel_label,
     unconfigured_channels,
 };
+use crate::guild::seat::ZAYDEN_ONLY;
 
 path_param!(action);
 
 const PAGE: &str = "levels";
-const COLUMNS: &[&str] = &["Rank", "Member", "Level", "XP", "Messages"];
+const BOARD: &str = "levels.xp";
 const BLOCKED_SECTION: &str = "no-xp-channels";
 const ADD_BLOCKED: &str = "add-no-xp-channel";
 const REMOVE_BLOCKED: &str = "remove-no-xp-channel";
@@ -91,13 +82,35 @@ impl LevelsAction {
 #[page(with(Metadata::new().title(LEVELS_TITLE)))]
 pub(super) async fn levels(cx: &Cx) -> Result<impl View> {
     let guild_id: &str = guild_id(cx);
-    let board = LeaderboardView::from_request(cx);
+    if let Some(href) = old_board_href(cx, guild_id).await {
+        return Err(redirect_permanent(href).into());
+    }
     let state = PageState::load(cx);
 
     Ok(view! {
         (state.status())
-        levels_page(guild_id: guild_id, board: board, state: &state)
+        levels_page(guild_id: guild_id, state: &state)
     })
+}
+
+/// Where an address of the board this page used to hold leads now. `None` for
+/// anyone who may not see the board, so this page answers them.
+async fn old_board_href(cx: &Cx, guild_id: &str) -> Option<String> {
+    let query = uri(cx).query()?;
+    form_urlencoded::parse(query.as_bytes())
+        .find(|(key, _)| matches!(key.as_ref(), "scope" | "page"))?;
+    admin_guild_id(cx, guild_id).await.ok()?;
+
+    let asked = BoardView::parse(Some(query));
+    Some(
+        BoardView {
+            board: Some(BOARD.to_owned()),
+            scope: asked.scope,
+            page: asked.page,
+            ..BoardView::default()
+        }
+        .href(guild_id),
+    )
 }
 
 #[page(POST "./{action}")]
@@ -140,7 +153,6 @@ async fn save(
 async fn levels_page(
     cx: &Cx,
     guild_id: &str,
-    board: LeaderboardView,
     state: &PageState,
 ) -> Result<impl View> {
     Ok(view! {
@@ -148,19 +160,16 @@ async fn levels_page(
             page_header(
                 guild_id: guild_id,
                 title: "Levels",
-                "Message-XP rankings. Switch between this server and the global board, which adds up XP from every server."
+                "Members earn XP by chatting. Choose which channels don't count."
             )
             flash(notice: state.top_notice())
-            blocked_section(guild_id: guild_id, state: state)
-            scope_switch(guild_id: guild_id, board: board)
-            suspense(
-                fallback: view! {
-                    <div class="skeleton-list">
-                        shape_skeleton(shape: SkeletonShape::Row, count: 10)
-                    </div>
-                },
-                leaderboard(guild_id: guild_id, board: board)
+            board_link(
+                guild_id: guild_id,
+                board: BOARD,
+                bot: ZAYDEN_ONLY,
+                label: "See the levels leaderboard"
             )
+            blocked_section(guild_id: guild_id, state: state)
         </div>
     }
     .boxed())
@@ -307,169 +316,6 @@ async fn blocked_row(
                         trigger_label: Some(&trigger_label)
                     )
                 </form>
-            )
-        )
-    })
-}
-
-#[component]
-async fn scope_switch(
-    cx: &Cx,
-    guild_id: &str,
-    board: LeaderboardView,
-) -> Result<impl View> {
-    let segment = path_segment(guild_id);
-    let server = LeaderboardView::with_scope(false).href(&segment);
-    let global = LeaderboardView::with_scope(true).href(&segment);
-
-    Ok(view! {
-        <nav aria-label="Leaderboard">
-            tabs_list(
-                tabs_trigger(
-                    active: !board.global,
-                    attrs: link_attrs(cx, server, PrefetchMode::Intent),
-                    "This server"
-                )
-                tabs_trigger(
-                    active: board.global,
-                    attrs: link_attrs(cx, global, PrefetchMode::Intent),
-                    "Global"
-                )
-            )
-        </nav>
-    })
-}
-
-fn caption(board: LeaderboardView) -> String {
-    let scope = if board.global { "Global" } else { "This server" };
-    format!("{scope} leaderboard, page {}", board.page)
-}
-
-#[component]
-async fn leaderboard(
-    cx: &Cx,
-    guild_id: &str,
-    board: LeaderboardView,
-) -> Result<impl View> {
-    let page = get_leaderboard(cx, guild_id, board.global, board.page).await;
-    let segment = path_segment(guild_id);
-    let first = LeaderboardView { page: 1, ..board }.href(&segment);
-    let caption = caption(board);
-
-    Ok(view! {
-        match page {
-            Err(error) => {
-                let (message, actions) = load_problem(
-                    guild_id,
-                    &board.href(&segment),
-                    &error,
-                );
-                load_error(
-                    title: "Couldn't load the leaderboard",
-                    message: &message,
-                    actions: &actions
-                )
-            }
-            Ok(page) => {
-                if page.entries.is_empty() {
-                    if board.page > 1 {
-                        empty_state(
-                            title: "No one on this page",
-                            text: board.empty_text(),
-                            action: Some("Back to page 1"),
-                            href: Some(&first)
-                        )
-                    } else {
-                        empty_state(
-                            title: "No one on the board yet",
-                            text: board.empty_text()
-                        )
-                    }
-                } else {
-                    data_table(
-                        caption: &caption,
-                        columns: COLUMNS,
-                        #[key(entry.rank)]
-                        for entry in &page.entries {
-                            entry_row(entry: entry)
-                        }
-                    )
-                }
-                if board.shows_pager(page.has_next) {
-                    pager(guild_id: guild_id, board: board, has_next: page.has_next)
-                }
-            }
-        }
-    }
-    .boxed())
-}
-
-#[component]
-async fn entry_row(cx: &Cx, entry: &LeaderboardEntry) -> Result<impl View> {
-    Ok(view! {
-        data_row(
-            data_cell(label: "Rank", numeric: true, (entry.rank))
-            data_cell(
-                label: "Member",
-                header: true,
-                match &entry.avatar {
-                    Some(url) => <img
-                        class="w-[32px] h-[32px] rounded-(--radius-full) object-cover shrink-0 bg-wash-2"
-                        src=(url.as_str())
-                        alt=""
-                    >,
-                    None => <span
-                        class="w-[32px] h-[32px] rounded-(--radius-full) object-cover shrink-0 bg-line"
-                    ></span>,
-                }
-                <span class="truncate font-semibold text-text">
-                    (entry.name.as_str())
-                </span>
-            )
-            data_cell(label: "Level", numeric: true, (entry.level))
-            data_cell(label: "XP", numeric: true, (entry.xp))
-            data_cell(label: "Messages", numeric: true, (entry.message_count))
-        )
-    })
-}
-
-#[component]
-async fn pager(
-    cx: &Cx,
-    guild_id: &str,
-    board: LeaderboardView,
-    has_next: bool,
-) -> Result<impl View> {
-    let segment = path_segment(guild_id);
-    let previous = board.previous().map(|view| view.href(&segment));
-    let next = board.next(has_next).map(|view| view.href(&segment));
-    let here = board.href(&segment);
-
-    Ok(view! {
-        pagination(
-            attrs: attributes! { class="mt-5" },
-            pagination_content(
-                if let Some(href) = previous {
-                    pagination_item(
-                        pagination_previous(
-                            attrs: link_attrs(cx, href, PrefetchMode::Intent)
-                        )
-                    )
-                }
-                pagination_item(
-                    pagination_link(
-                        active: true,
-                        attrs: link_attrs(cx, here, PrefetchMode::Intent),
-                        (board.page)
-                    )
-                )
-                if let Some(href) = next {
-                    pagination_item(
-                        pagination_next(
-                            attrs: link_attrs(cx, href, PrefetchMode::Intent)
-                        )
-                    )
-                }
             )
         )
     })

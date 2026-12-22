@@ -1,5 +1,5 @@
-//! The levels, reaction-role and greetings pages through the app router,
-//! against Postgres and a stand-in Discord API.
+//! The leaderboards, levels, reaction-role, greetings and game pages through
+//! the app router, against Postgres and a stand-in Discord API.
 //!
 //! Sessions and Discord guild lists come from seeded caches. The bot's Discord
 //! client is pointed at a local server that answers the endpoints each case
@@ -48,6 +48,7 @@ use url::form_urlencoded;
 use web::app::guild::guild_id::engagement::greetings::channel_section;
 use web::app::guild::guild_id::engagement::{
     GREETINGS_TITLE,
+    LEADERBOARDS_TITLE,
     LEVELS_TITLE,
     REACTION_ROLES_TITLE,
 };
@@ -80,6 +81,7 @@ const ADMIN: &str = "session=admin-token";
 const MEMBER: &str = "session=member-token";
 const OPERATOR: &str = "session=operator-token";
 const APP_ID: u64 = 123_456_789;
+const MARIA_ID: u64 = 987_654_321;
 const AVATAR: &str = "abcdef0123456789abcdef0123456789";
 const TEST_POOL_CONNECTIONS: u32 = 3;
 
@@ -315,7 +317,7 @@ fn write_bundle() -> TestResult<PathBuf> {
     Ok(dir)
 }
 
-fn config() -> BotConfig {
+fn config(maria_id: Option<u64>) -> BotConfig {
     BotConfig {
         discord_token: SecretString::from("test-bot-token"),
         bungie_api_key: None,
@@ -331,7 +333,7 @@ fn config() -> BotConfig {
         zayden_guild: 0,
         llamad2_guild: 0,
         zayden_id: APP_ID,
-        maria_id: None,
+        maria_id,
         auto_leave: false,
         error_log_webhook: None,
         normal_log_webhook: None,
@@ -392,11 +394,14 @@ struct Answer {
     flash: Option<String>,
 }
 
-fn web_state(pool: PgPool) -> TestResult<(WebState, Discord, Arc<ZaydenAppState>)> {
+fn web_state(
+    pool: PgPool,
+    maria_id: Option<u64>,
+) -> TestResult<(WebState, Discord, Arc<ZaydenAppState>)> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     let discord = Discord::start()?;
-    let config = config();
+    let config = config(maria_id);
     let app = Arc::new(ZaydenAppState::new(pool, &config));
     let mut state = WebState::new(Arc::clone(&app), &config)?;
     state.discord = DiscordState {
@@ -410,13 +415,15 @@ fn web_state(pool: PgPool) -> TestResult<(WebState, Discord, Arc<ZaydenAppState>
         user_guilds: state.discord.user_guilds,
         users: state.discord.users,
         member_names: state.discord.member_names,
+        member_cards: state.discord.member_cards,
+        server_names: state.discord.server_names,
     };
 
     Ok((state, discord, app))
 }
 
 fn harness_without_database(pool: PgPool) -> TestResult<Harness> {
-    let (state, discord, app) = web_state(pool.clone())?;
+    let (state, discord, app) = web_state(pool.clone(), None)?;
     let user_guilds = state.discord.user_guilds.clone();
     let base =
         web::router().assets(AssetBundle::load_dir(bundle_dir()?)?).with(state);
@@ -428,7 +435,15 @@ async fn harness(
     pool: PgPool,
     extra: impl FnOnce(RouterBuilder) -> RouterBuilder,
 ) -> TestResult<Harness> {
-    let (state, discord, app) = web_state(pool.clone())?;
+    harness_with(pool, None, extra).await
+}
+
+async fn harness_with(
+    pool: PgPool,
+    maria_id: Option<u64>,
+    extra: impl FnOnce(RouterBuilder) -> RouterBuilder,
+) -> TestResult<Harness> {
+    let (state, discord, app) = web_state(pool.clone(), maria_id)?;
 
     for (token, user_id) in
         [("admin-token", 41), ("member-token", 43), ("operator-token", 44)]
@@ -687,17 +702,41 @@ fn attribute_after<'a>(html: &'a str, marker: &str) -> Option<&'a str> {
     tail.split_once('"').map(|(value, _)| value)
 }
 
+/// A table row: the subject as the row header, then the numeric cells.
 fn row(
+    rank: u32,
+    subject: &str,
+    avatar: &str,
+    name: &str,
+    cells: &[(&str, &str)],
+) -> String {
+    let cells = cells
+        .iter()
+        .map(|(label, value)| {
+            format!(
+                r#"<td class="{TD} num" role="cell" data-label="{label}">{value}</td>"#
+            )
+        })
+        .collect::<Vec<_>>()
+        .concat();
+    format!(
+        r#"<tr class="{ROW}" role="row"><td class="{TD} num" role="cell" data-label="Rank">{rank}</td><th class="{TH}" scope="row" role="rowheader" data-label="{subject}">{avatar}<span class="truncate font-semibold text-text">{name}</span></th>{cells}</tr>"#
+    )
+}
+
+fn level_row(
     rank: u32,
     avatar: &str,
     name: &str,
-    level: i32,
-    xp: i32,
-    messages: i64,
+    level: &str,
+    total: &str,
+    messages: &str,
 ) -> String {
-    format!(
-        r#"<tr class="{ROW}" role="row"><td class="{TD} num" role="cell" data-label="Rank">{rank}</td><th class="{TH}" scope="row" role="rowheader" data-label="Member">{avatar}<span class="truncate font-semibold text-text">{name}</span></th><td class="{TD} num" role="cell" data-label="Level">{level}</td><td class="{TD} num" role="cell" data-label="XP">{xp}</td><td class="{TD} num" role="cell" data-label="Messages">{messages}</td></tr>"#
-    )
+    row(rank, "Member", avatar, name, &[
+        ("Level", level),
+        ("Total XP", total),
+        ("Messages", messages),
+    ])
 }
 
 const TABLE: &str = "w-full caption-bottom border-collapse border-border text-sm [:not(:first-child)>&amp;]:border-t [:not(:last-child)>&amp;]:border-b data-table";
@@ -725,9 +764,18 @@ const ENTRY: &str = r#"data-label="Member" role="rowheader""#;
 const CHEVRON_LEFT: &str = r#"<svg aria-hidden="true" viewBox="0 0 24 24" width="1em" style="vertical-align: -0.125em" height="1em"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="m15 18-6-6 6-6"/></g></svg>"#;
 const CHEVRON_RIGHT: &str = r#"<svg aria-hidden="true" viewBox="0 0 24 24" width="1em" style="vertical-align: -0.125em" height="1em"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="m9 18 6-6-6-6"/></g></svg>"#;
 
-fn board_head(caption: &str) -> String {
+fn board_head(caption: &str, columns: &[&str]) -> String {
+    let columns = columns
+        .iter()
+        .map(|column| {
+            format!(
+                r#"<th class="{TH}" scope="col" role="columnheader">{column}</th>"#
+            )
+        })
+        .collect::<Vec<_>>()
+        .concat();
     format!(
-        r#"<div class="w-full overflow-x-auto" data-slot="table"><table class="{TABLE}" role="table"><caption class="{CAPTION}">{caption}</caption><thead class="{THEAD}" role="rowgroup"><tr class="{ROW}" role="row"><th class="{TH}" scope="col" role="columnheader">Rank</th><th class="{TH}" scope="col" role="columnheader">Member</th><th class="{TH}" scope="col" role="columnheader">Level</th><th class="{TH}" scope="col" role="columnheader">XP</th><th class="{TH}" scope="col" role="columnheader">Messages</th></tr></thead><tbody class="{TBODY}" role="rowgroup">"#
+        r#"<div class="w-full overflow-x-auto" data-slot="table"><table class="{TABLE}" role="table"><caption class="{CAPTION}">{caption}</caption><thead class="{THEAD}" role="rowgroup"><tr class="{ROW}" role="row">{columns}</tr></thead><tbody class="{TBODY}" role="rowgroup">"#
     )
 }
 
@@ -737,15 +785,36 @@ fn avatar(id: u64, hash: &str) -> String {
     )
 }
 
+/// A row of links, `active` being the text of the current one.
+fn tabs(label: &str, active: &str, links: &[(&str, &str)]) -> String {
+    let links = links
+        .iter()
+        .map(|(text, href)| {
+            let current =
+                if *text == active { r#" aria-current="page""# } else { "" };
+            let href = href.replace('&', "&amp;");
+            format!(r#"<a{current} class="{TRIGGER}" href="{href}">{text}</a>"#)
+        })
+        .collect::<Vec<_>>()
+        .concat();
+    canonical(&format!(
+        r#"<nav aria-label="{label}"><div class="{TABS_LIST} flex-wrap">{links}</div></nav>"#
+    ))
+}
+
+/// The scope tabs of the levels board.
 fn scope(guild: u64, global: bool) -> String {
-    let (server, world) = if global {
-        ("", r#" aria-current="page""#)
-    } else {
-        (r#" aria-current="page""#, "")
-    };
-    format!(
-        r#"<nav aria-label="Leaderboard"><div class="{TABS_LIST}"><a{server} class="{TRIGGER}" href="/guild/{guild}/levels">This server</a><a{world} class="{TRIGGER}" href="/guild/{guild}/levels?scope=global">Global</a></div></nav>"#
-    )
+    let server = format!("/guild/{guild}/leaderboards?board=levels.xp");
+    let world = format!("{server}&scope=global");
+    tabs("Scope", if global { "Global" } else { "This server" }, &[
+        ("This server", &server),
+        ("Global", &world),
+    ])
+}
+
+/// What a browser without JavaScript shows: streamed content sits in templates.
+fn without_script(html: &str) -> &str {
+    html.split_once("<template").map_or(html, |(shown, _)| shown)
 }
 
 /// The pagination for page `page` at `here`, with a previous and next link
@@ -823,43 +892,56 @@ async fn seed_guild_level(
 const FORBIDDEN: &str = "You need Manage Server in this server to open this page.";
 const NOT_A_SERVER: &str = "That address doesn't name a Discord server.";
 
+const LEVELS_BOARD: &str = "/guild/7/leaderboards?board=levels.xp";
+const LEVEL_COLUMNS: &[&str] = &["Rank", "Member", "Level", "Total XP", "Messages"];
+
 #[sqlx::test(migrator = "schema::MIGRATOR")]
-async fn the_levels_page_pages_the_board_by_links_and_names_members_from_discord(
+async fn the_leaderboards_page_pages_a_board_by_links_and_names_its_members(
     options: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
     let pool = test_pool(options, connect).await.unwrap();
     let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.seat_zayden(7).await.unwrap();
+    app.seat_zayden(11).await.unwrap();
 
-    let empty = app.page("/guild/11/levels").await.unwrap();
-    assert!(empty.contains(&title(LEVELS_TITLE)), "{empty}");
+    let empty = app.page("/guild/11/leaderboards").await.unwrap();
+    assert!(empty.contains(&title(LEADERBOARDS_TITLE)), "{empty}");
     assert!(
         empty.contains(
-            r#"<div class="page-header"><div><h1>Levels</h1><p class="page-lead">Message-XP rankings. Switch between this server and the global board, which adds up XP from every server.</p></div></div><div class="flash-region" role="status"></div>"#
+            r#"<div class="page-header"><div><h1>Leaderboards</h1><p class="page-lead">Who's on top, for every game and activity that keeps score.</p></div></div>"#
         ),
         "{empty}"
     );
-    assert!(canonical(&empty).contains(&canonical(&scope(11, false))), "{empty}");
+    let canonical_empty = canonical(&empty);
+    assert!(
+        canonical_empty.contains(&tabs("Leaderboard", "Levels", &[
+            ("Levels", "/guild/11/leaderboards?board=levels.xp"),
+            ("Gambling", "/guild/11/leaderboards?board=gambling.coins"),
+            ("Counting", "/guild/11/leaderboards?board=counting.users"),
+            ("Arcade", "/guild/11/leaderboards?board=arcade.pie"),
+            ("Trivia", "/guild/11/leaderboards?board=party.trivia"),
+            ("Jellyfin", "/guild/11/leaderboards?board=jellyfin.all"),
+        ])),
+        "{empty}"
+    );
+    assert!(canonical_empty.contains(&scope(11, false)), "{empty}");
+    for label in ["Bot", "Board", "Period"] {
+        assert!(
+            !empty.contains(&format!(r#"<nav aria-label="{label}">"#)),
+            "{label}: {empty}"
+        );
+    }
     assert!(
         empty.contains(&empty_board(
             "No one on the board yet",
-            "No one has chatted here yet - the board fills as members talk."
+            "Nobody has earned XP yet."
         )),
         "{empty}"
     );
     assert!(!empty.contains("data-table"), "{empty}");
     assert!(!empty.contains(r#"aria-label="pagination""#), "{empty}");
-    let empty = app.page("/guild/11/levels?scope=global").await.unwrap();
-    assert!(canonical(&empty).contains(&canonical(&scope(11, true))), "{empty}");
-    assert!(
-        empty.contains(&empty_board(
-            "No one on the board yet",
-            "No one has earned XP in any server yet."
-        )),
-        "{empty}"
-    );
 
-    app.seed_guild(7).await.unwrap();
     app.seed_guild(9).await.unwrap();
     for i in 0..13_i64 {
         app.seed_user(1000 + i).await.unwrap();
@@ -867,294 +949,572 @@ async fn the_levels_page_pages_the_board_by_links_and_names_members_from_discord
     for i in 0..12_i64 {
         let level = 20 - i32::try_from(i).unwrap();
         let xp = 100 - i32::try_from(i).unwrap();
-        seed_guild_level(&app.pool, 7, 1000 + i, level, xp, 50 + i).await.unwrap();
+        seed_guild_level(&app.pool, 7, 1000 + i, level, xp, 5000 + i).await.unwrap();
     }
     seed_guild_level(&app.pool, 9, 1012, 90, 5000, 1).await.unwrap();
-    sqlx::query!(
-        "INSERT INTO level_carryover (slot, user_id, total_xp, message_count) \
-         VALUES ('zayden', 1001, $1, 7)",
-        total_xp(40, 10) - total_xp(19, 99)
-    )
-    .execute(&app.pool)
-    .await
-    .unwrap();
     app.discord.get(
         "/users/1000",
         &user_json(1000, "alice", Some("Alice A"), Some(AVATAR)),
     );
-    app.discord.get("/users/1001", &user_json(1001, "bob", None, None));
-    app.discord.reply("GET", "/users/1002", 500, "{}");
-
-    let first = app.page("/guild/7/levels").await.unwrap();
-    assert!(first.contains(&title(LEVELS_TITLE)), "{first}");
-    let canonical_first = canonical(&first);
-    assert!(canonical_first.contains(&canonical(&scope(7, false))), "{first}");
-    assert!(
-        canonical_first
-            .contains(&canonical(&board_head("This server leaderboard, page 1"))),
-        "{first}"
+    app.discord.get(
+        "/users/1001",
+        &user_json(1001, "<b>bob</b><script>x()</script>&amp;", None, None),
     );
-    assert_eq!(count(&canonical_first, ENTRY), 10, "{first}");
-    assert!(
-        canonical_first.contains(&canonical(&row(
+    app.discord.reply("GET", "/users/1002", 500, "{}");
+    let total = |level, xp| zayden_core::FormatNum::format(&total_xp(level, xp));
+
+    let first = app.page("/guild/7/leaderboards").await.unwrap();
+    let canonical_first = canonical(without_script(&first));
+    assert!(canonical_first.contains(&scope(7, false)), "{first}");
+    for expected in [
+        board_head("Levels \u{b7} This server, page 1", LEVEL_COLUMNS),
+        level_row(
             1,
             &avatar(1000, AVATAR),
             "Alice A",
-            20,
-            100,
-            50
-        ))),
-        "{first}"
-    );
-    assert!(
-        canonical_first.contains(&canonical(&row(
+            "Level 20",
+            &total(20, 100),
+            "5,000",
+        ),
+        level_row(
             2,
             PLACEHOLDER,
-            "bob",
-            19,
-            99,
-            51
-        ))),
-        "{first}"
-    );
-    assert!(
-        canonical_first.contains(&canonical(&row(
-            3,
-            PLACEHOLDER,
-            "User 1002",
-            18,
-            98,
-            52
-        ))),
-        "{first}"
-    );
-    assert!(
-        canonical_first.contains(&canonical(&row(
-            10,
-            PLACEHOLDER,
-            "User 1009",
-            11,
-            91,
-            59
-        ))),
-        "{first}"
-    );
+            "&lt;b&gt;bob&lt;/b&gt;&lt;script&gt;x()&lt;/script&gt;&amp;amp;",
+            "Level 19",
+            &total(19, 99),
+            "5,001",
+        ),
+        level_row(3, PLACEHOLDER, "User 1002", "Level 18", &total(18, 98), "5,002"),
+        level_row(10, PLACEHOLDER, "User 1009", "Level 11", &total(11, 91), "5,009"),
+        pager(None, 1, LEVELS_BOARD, Some(&format!("{LEVELS_BOARD}&amp;page=2"))),
+    ] {
+        assert!(
+            canonical_first.contains(&canonical(&expected)),
+            "{expected}\n{first}"
+        );
+    }
+    assert_eq!(count(&canonical_first, ENTRY), 10, "{first}");
     assert!(!first.contains("User 1010"), "{first}");
-    assert!(
-        canonical_first.contains(&canonical(&pager(
-            None,
-            1,
-            "/guild/7/levels",
-            Some("/guild/7/levels?page=2")
-        ))),
-        "{first}"
-    );
     assert_eq!(app.discord.count("GET", "/users/"), 10);
-    let skeleton = format!(
-        r#"<div class="skeleton-list">{}</div>"#,
-        r#"<div class="skeleton-row" aria-hidden="true"></div>"#.repeat(10)
-    );
-    assert!(first.contains(&skeleton), "{first}");
 
-    let escaped =
-        app.get("/guild/7%3Fscope=global/levels", Some(ADMIN)).await.unwrap();
-    let canonical_escaped = canonical(&escaped.html);
-    assert!(
-        canonical_escaped.contains(&canonical(&format!(
-            r#"<a aria-current="page" class="{TRIGGER}" href="/guild/7%3Fscope%3Dglobal/levels">"#
-        ))),
-        "{}",
-        escaped.html
-    );
-    assert!(
-        canonical_escaped.contains(&canonical(&format!(
-            r#"<a class="{TRIGGER}" href="/guild/7%3Fscope%3Dglobal/levels?scope=global">"#
-        ))),
-        "{}",
-        escaped.html
-    );
-
-    let second = app.page("/guild/7/levels?page=2").await.unwrap();
+    let second = app.page("/guild/7/leaderboards?page=2").await.unwrap();
     let canonical_second = canonical(&second);
     assert_eq!(count(&canonical_second, ENTRY), 2, "{second}");
-    assert!(
-        canonical_second
-            .contains(&canonical(&board_head("This server leaderboard, page 2"))),
-        "{second}"
-    );
-    assert!(
-        canonical_second.contains(&canonical(&row(
-            11,
-            PLACEHOLDER,
-            "User 1010",
-            10,
-            90,
-            60
-        ))),
-        "{second}"
-    );
-    assert!(
-        canonical_second.contains(&canonical(&row(
-            12,
-            PLACEHOLDER,
-            "User 1011",
-            9,
-            89,
-            61
-        ))),
-        "{second}"
-    );
-    assert!(
-        canonical_second.contains(&canonical(&pager(
-            Some("/guild/7/levels"),
-            2,
-            "/guild/7/levels?page=2",
-            None
-        ))),
-        "{second}"
-    );
+    for expected in [
+        board_head("Levels \u{b7} This server, page 2", LEVEL_COLUMNS),
+        level_row(12, PLACEHOLDER, "User 1011", "Level 9", &total(9, 89), "5,011"),
+        pager(Some(LEVELS_BOARD), 2, &format!("{LEVELS_BOARD}&amp;page=2"), None),
+    ] {
+        assert!(
+            canonical_second.contains(&canonical(&expected)),
+            "{expected}\n{second}"
+        );
+    }
+    assert!(canonical_second.contains(&scope(7, false)), "{second}");
 
-    let past = app.page("/guild/7/levels?page=3").await.unwrap();
+    let past = app.page("/guild/7/leaderboards?page=3").await.unwrap();
+    let canonical_past = canonical(&past);
     assert!(
-        canonical(&past).contains(&canonical(&past_the_end("/guild/7/levels"))),
+        canonical_past.contains(&canonical(&past_the_end(LEVELS_BOARD))),
         "{past}"
     );
     assert!(!past.contains("data-table"), "{past}");
     assert!(
-        canonical(&past).contains(&canonical(&pager(
-            Some("/guild/7/levels?page=2"),
+        canonical_past.contains(&canonical(&pager(
+            Some(&format!("{LEVELS_BOARD}&amp;page=2")),
             3,
-            "/guild/7/levels?page=3",
+            &format!("{LEVELS_BOARD}&amp;page=3"),
             None
         ))),
         "{past}"
     );
 
-    let world = app.page("/guild/7/levels?scope=global").await.unwrap();
+    let world = app.page("/guild/7/leaderboards?scope=global").await.unwrap();
     let canonical_world = canonical(&world);
-    assert!(canonical_world.contains(&canonical(&scope(7, true))), "{world}");
-    assert!(
-        canonical_world.contains(&canonical(&row(
-            1,
-            PLACEHOLDER,
-            "User 1012",
-            90,
-            5000,
-            1
-        ))),
-        "{world}"
-    );
-    assert!(
-        canonical_world.contains(&canonical(&row(
+    let world_board = format!("{LEVELS_BOARD}&amp;scope=global");
+    for expected in [
+        board_head("Levels \u{b7} Global, page 1", LEVEL_COLUMNS),
+        level_row(1, PLACEHOLDER, "User 1012", "Level 90", &total(90, 5000), "1"),
+        level_row(
             2,
-            PLACEHOLDER,
-            "bob",
-            40,
-            10,
-            58
-        ))),
-        "{world}"
-    );
-    assert!(
-        canonical_world.contains(&canonical(&row(
-            3,
             &avatar(1000, AVATAR),
             "Alice A",
-            20,
-            100,
-            50
+            "Level 20",
+            &total(20, 100),
+            "5,000",
+        ),
+        pager(None, 1, &world_board, Some(&format!("{world_board}&amp;page=2"))),
+    ] {
+        assert!(
+            canonical_world.contains(&canonical(&expected)),
+            "{expected}\n{world}"
+        );
+    }
+    assert!(canonical_world.contains(&scope(7, true)), "{world}");
+
+    let lenient = app
+        .page("/guild/7/leaderboards?board=x&scope=weird&period=y&bot=z&page=-4")
+        .await
+        .unwrap();
+    assert!(canonical(&lenient).contains(&scope(7, false)), "{lenient}");
+    assert!(lenient.contains("Alice A"), "{lenient}");
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_leaderboards_page_answers_only_admins_of_the_server(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.seat_zayden(7).await.unwrap();
+
+    for query in ["", "?scope=global", "?board=counting.users&scope=global"] {
+        let path = format!("/guild/7/leaderboards{query}");
+        assert!(login_redirect(&app.get(&path, None).await.unwrap()), "{path}");
+
+        for (path, cookie, reason) in [
+            (path, MEMBER, FORBIDDEN),
+            (format!("/guild/9/leaderboards{query}"), ADMIN, FORBIDDEN),
+            (format!("/guild/abc/leaderboards{query}"), ADMIN, NOT_A_SERVER),
+        ] {
+            let reply = app.get(&path, Some(cookie)).await.unwrap();
+            assert_eq!(reply.status, StatusCode::OK, "{path}");
+            assert!(
+                reply
+                    .html
+                    .contains(&load_error("Couldn't load the leaderboard", reason)),
+                "{path}: {}",
+                reply.html
+            );
+            assert!(!reply.html.contains("data-table"), "{path}");
+            assert!(!reply.html.contains(r#"<nav aria-label="Scope">"#), "{path}");
+        }
+    }
+
+    app.pool.close().await;
+}
+
+/// Counts for `user` in one channel, all time and this month.
+async fn seed_counts(
+    pool: &PgPool,
+    (guild, channel): (i64, i64),
+    user: i64,
+    all_time: i64,
+    month: i64,
+) -> TestResult {
+    sqlx::query!(
+        "INSERT INTO counting_user_stats (channel_id, user_id, guild_id, correct, ranked) \
+         VALUES ($1, $2, $3, $4, $4)",
+        channel,
+        user,
+        guild,
+        all_time
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO counting_monthly (channel_id, month, user_id, guild_id, correct, ranked) \
+         VALUES ($1, date_trunc('month', now() AT TIME ZONE 'UTC')::date, $2, $3, $4, $4)",
+        channel,
+        user,
+        guild,
+        month
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// `points` correct answers graded now, in revealed rounds.
+async fn seed_trivia(
+    pool: &PgPool,
+    slot: Slot,
+    user: i64,
+    points: i32,
+) -> TestResult {
+    sqlx::query!(
+        "WITH session AS ( \
+             INSERT INTO party_trivia_sessions \
+                 (guild_id, application_id, channel_id, host_id, reveal_secs, slot) \
+             VALUES (7, 1, 2, 3, 30, $1) RETURNING id \
+         ), rounds AS ( \
+             INSERT INTO party_trivia_rounds \
+                 (session_id, round_no, body, choices, answer, deadline, revealed_at) \
+             SELECT session.id, n, 'q', ARRAY['a', 'b'], 0, now(), now() \
+             FROM session, generate_series(1, $3::int) n RETURNING id \
+         ) \
+         INSERT INTO party_trivia_answers \
+             (round_id, guild_id, slot, user_id, choice, verdict, graded_by, graded_at) \
+         SELECT id, 7, $1, $2, 0, 'correct', 'auto', now() FROM rounds",
+        slot.as_str(),
+        user,
+        points
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+async fn seed_boards(app: &Harness) -> TestResult {
+    app.seat_zayden(7).await?;
+    app.guild_directory(7);
+    for (id, name) in [(1000_u32, "alice"), (1001, "bob")] {
+        app.seed_user(i64::from(id)).await?;
+        app.discord
+            .get(&format!("/users/{id}"), &user_json(id.into(), name, None, None));
+    }
+
+    sqlx::query!(
+        "INSERT INTO gambling (slot, user_id, coins, gems) \
+         VALUES ('zayden', 1000, 1234567, 3), ('zayden', 1001, 2000000, 0)"
+    )
+    .execute(&app.pool)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO gambling_guild_members (slot, guild_id, user_id) \
+         VALUES ('zayden', 7, 1000)"
+    )
+    .execute(&app.pool)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO arcade_scores (slot, guild_id, user_id, game, score, best) \
+         VALUES ('zayden', 7, 1000, 'pie', 4200, 1300)"
+    )
+    .execute(&app.pool)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO jellyfin_game_scores \
+             (slot, guild_id, user_id, game, points, correct, played) \
+         VALUES ('zayden', 7, 1000, 'guess', 1500, 12, 20)"
+    )
+    .execute(&app.pool)
+    .await?;
+    seed_trivia(&app.pool, Slot::Zayden, 1000, 3).await?;
+    seed_trivia(&app.pool, Slot::Maria, 1001, 2).await?;
+
+    counting::settings::add_channel(&app.pool, Slot::Zayden, 7, 21, false).await?;
+    counting::settings::update_rules(
+        &app.pool,
+        7,
+        21,
+        counting::settings::RulesPatch {
+            global_listed: Some(true),
+            ..counting::settings::RulesPatch::default()
+        },
+    )
+    .await?;
+    seed_counts(&app.pool, (7, 21), 1000, 2500, 40).await?;
+    sqlx::query!("UPDATE counting_channels SET idx = 1700 WHERE channel_id = 21")
+        .execute(&app.pool)
+        .await?;
+    Ok(())
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn every_provider_fills_the_same_table(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    seed_boards(&app).await.unwrap();
+    app.discord.get("/guilds/7", &guild_json(7, 1));
+
+    for (query, caption, columns, expected) in [
+        (
+            "board=gambling.coins",
+            "Coins \u{b7} This server, page 1",
+            vec!["Rank", "Member", "Coins"],
+            row(1, "Member", PLACEHOLDER, "alice", &[("Coins", "1,234,567")]),
+        ),
+        (
+            "board=gambling.coins&scope=global",
+            "Coins \u{b7} Global, page 1",
+            vec!["Rank", "Member", "Coins"],
+            row(1, "Member", PLACEHOLDER, "bob", &[("Coins", "2,000,000")]),
+        ),
+        (
+            "board=counting.users",
+            "Top counters \u{b7} This server, page 1",
+            vec!["Rank", "Member", "Counts"],
+            row(1, "Member", PLACEHOLDER, "alice", &[("Counts", "2,500")]),
+        ),
+        (
+            "board=counting.users&period=month",
+            "Top counters \u{b7} This server \u{b7} This month, page 1",
+            vec!["Rank", "Member", "Counts"],
+            row(1, "Member", PLACEHOLDER, "alice", &[("Counts", "40")]),
+        ),
+        (
+            "board=counting.high",
+            "High scores \u{b7} This server, page 1",
+            vec!["Rank", "Channel", "Count"],
+            row(1, "Channel", "", "#chat", &[("Count", "1,700 (live)")]),
+        ),
+        (
+            "board=counting.high&scope=global",
+            "High scores \u{b7} Global, page 1",
+            vec!["Rank", "Server", "Count"],
+            row(1, "Server", "", "Guild 7", &[("Count", "1,700 (live)")]),
+        ),
+        (
+            "board=arcade.pie",
+            "Pie Catch \u{b7} This server, page 1",
+            vec!["Rank", "Member", "Points", "Best"],
+            row(1, "Member", PLACEHOLDER, "alice", &[
+                ("Points", "4,200"),
+                ("Best", "1,300"),
+            ]),
+        ),
+        (
+            "board=party.trivia&period=week",
+            "Trivia \u{b7} This server \u{b7} This week, page 1",
+            vec!["Rank", "Member", "Correct answers"],
+            row(1, "Member", PLACEHOLDER, "alice", &[("Correct answers", "3")]),
+        ),
+        (
+            "board=jellyfin.guess",
+            "Guess the title \u{b7} This server, page 1",
+            vec!["Rank", "Member", "Points", "Correct", "Played"],
+            row(1, "Member", PLACEHOLDER, "alice", &[
+                ("Points", "1,500"),
+                ("Correct", "12"),
+                ("Played", "20"),
+            ]),
+        ),
+    ] {
+        let html =
+            app.page(&format!("/guild/7/leaderboards?{query}")).await.unwrap();
+        let table = format!("{}{expected}", board_head(caption, &columns));
+        assert!(
+            canonical(&html).contains(&canonical(&table)),
+            "{query}: {table}\n{html}"
+        );
+        let note =
+            r#"<p class="field-hint">Solo and no-fail runs are not ranked</p>"#;
+        assert_eq!(
+            html.contains(note),
+            query == "board=counting.high&scope=global",
+            "{query}: {html}"
+        );
+    }
+
+    let coins = app
+        .page("/guild/7/leaderboards?board=gambling.gems&scope=global&page=2")
+        .await
+        .unwrap();
+    let at = |query: &str| format!("/guild/7/leaderboards?board={query}");
+    assert!(
+        canonical(&coins).contains(&tabs("Board", "Gems", &[
+            ("Coins", &at("gambling.coins&scope=global")),
+            ("Gems", &at("gambling.gems&scope=global")),
+            ("Eggplant", &at("gambling.eggplants&scope=global")),
+            ("Lottery Ticket", &at("gambling.lottotickets&scope=global")),
+            ("Higher or Lower", &at("gambling.higherlower&scope=global")),
+            (
+                "Weekly Higher or Lower",
+                &at("gambling.weekly_higherlower&scope=global")
+            ),
+        ])),
+        "{coins}"
+    );
+
+    let trivia = app
+        .page("/guild/7/leaderboards?board=party.trivia&period=month&page=3")
+        .await
+        .unwrap();
+    assert!(
+        canonical(&trivia).contains(&tabs("Period", "This month", &[
+            ("All time", &at("party.trivia")),
+            ("This week", &at("party.trivia&period=week")),
+            ("This month", &at("party.trivia&period=month")),
+        ])),
+        "{trivia}"
+    );
+    assert!(!trivia.contains(r#"<nav aria-label="Scope">"#), "{trivia}");
+    assert!(
+        canonical(&trivia).contains(&canonical(&past_the_end(
+            "/guild/7/leaderboards?board=party.trivia&amp;period=month"
         ))),
-        "{world}"
+        "{trivia}"
     );
-    assert_eq!(count(&canonical_world, ENTRY), 10, "{world}");
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_bot_tabs_switch_boards_and_a_bot_without_any_says_so(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness_with(pool.clone(), Some(MARIA_ID), |base| base).await.unwrap();
+    let none = "No leaderboards here yet";
+
+    let absent = app.page("/guild/7/leaderboards").await.unwrap();
+    assert!(absent.contains(none), "{absent}");
     assert!(
-        canonical_world
-            .contains(&canonical(&board_head("Global leaderboard, page 1"))),
-        "{world}"
+        canonical(&absent).contains(&canonical(&format!(
+            r#"<a href="/guild/7" class="{}">Server overview</a>"#,
+            support::btn("primary")
+        ))),
+        "{absent}"
+    );
+    assert!(!absent.contains(r#"<nav aria-label="Leaderboard">"#), "{absent}");
+    assert!(!absent.contains(r#"<nav aria-label="Bot">"#), "{absent}");
+
+    seed_boards(&app).await.unwrap();
+    let alone = app.page("/guild/7/leaderboards?bot=maria").await.unwrap();
+    assert!(alone.contains(none), "{alone}");
+    assert!(
+        canonical(&alone).contains(&tabs("Bot", "Maria", &[(
+            "Zayden",
+            "/guild/7/leaderboards?board=levels.xp"
+        )])),
+        "{alone}"
+    );
+    let own = app.page("/guild/7/leaderboards").await.unwrap();
+    assert!(!own.contains(r#"<nav aria-label="Bot">"#), "{own}");
+
+    zayden_app::guilds::GuildPresence::joined(
+        &pool,
+        7,
+        MARIA_ID.cast_signed(),
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    let links = [
+        ("Zayden", "/guild/7/leaderboards?board=party.trivia"),
+        ("Maria", "/guild/7/leaderboards?bot=maria&board=party.trivia"),
+    ];
+    let zayden = app.page("/guild/7/leaderboards?board=party.trivia").await.unwrap();
+    assert!(canonical(&zayden).contains(&tabs("Bot", "Zayden", &links)), "{zayden}");
+    assert!(zayden.contains("alice"), "{zayden}");
+    let maria = app
+        .page("/guild/7/leaderboards?bot=maria&board=party.trivia")
+        .await
+        .unwrap();
+    let canonical_maria = canonical(&maria);
+    assert!(canonical_maria.contains(&tabs("Bot", "Maria", &links)), "{maria}");
+    assert!(
+        canonical_maria.contains(&tabs("Leaderboard", "Trivia", &[(
+            "Trivia",
+            "/guild/7/leaderboards?bot=maria&board=party.trivia"
+        )])),
+        "{maria}"
     );
     assert!(
-        canonical_world.contains(&canonical(&pager(
-            None,
+        canonical_maria.contains(&canonical(&row(
             1,
-            "/guild/7/levels?scope=global",
-            Some("/guild/7/levels?scope=global&amp;page=2")
-        ))),
-        "{world}"
-    );
-
-    let lenient = app.page("/guild/7/levels?scope=weird&page=-4").await.unwrap();
-    let canonical_lenient = canonical(&lenient);
-    assert!(canonical_lenient.contains(&canonical(&scope(7, false))), "{lenient}");
-    assert!(canonical_lenient.contains(&canonical(&row(
-        1,
-        &avatar(1000, AVATAR),
-        "Alice A",
-        20,
-        100,
-        50
-    ))));
-    let paged = app.page("/guild/7/levels?scope=global&page=2").await.unwrap();
-    let canonical_paged = canonical(&paged);
-    assert_eq!(count(&canonical_paged, ENTRY), 3, "{paged}");
-    assert!(
-        canonical_paged.contains(&canonical(&row(
-            13,
+            "Member",
             PLACEHOLDER,
-            "User 1011",
-            9,
-            89,
-            61
+            "bob",
+            &[("Correct answers", "2")]
         ))),
-        "{paged}"
-    );
-    assert!(
-        canonical_paged.contains(&canonical(&pager(
-            Some("/guild/7/levels?scope=global"),
-            2,
-            "/guild/7/levels?scope=global&amp;page=2",
-            None
-        ))),
-        "{paged}"
-    );
-    let beyond = app.page("/guild/7/levels?scope=global&page=3").await.unwrap();
-    assert!(
-        canonical(&beyond)
-            .contains(&canonical(&past_the_end("/guild/7/levels?scope=global"))),
-        "{beyond}"
+        "{maria}"
     );
 
-    let signed_out = app.get("/guild/7/levels", None).await.unwrap();
-    assert!(login_redirect(&signed_out));
+    app.pool.close().await;
+}
 
-    let member = app.get("/guild/7/levels", Some(MEMBER)).await.unwrap();
-    assert_eq!(member.status, StatusCode::OK);
-    assert!(
-        member
-            .html
-            .contains(&load_error("Couldn't load the leaderboard", FORBIDDEN)),
-        "{}",
-        member.html
-    );
-    assert!(!member.html.contains("data-table"), "{}", member.html);
-    assert!(
-        !member.html.contains("error running server function"),
-        "{}",
-        member.html
-    );
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_pages_that_held_a_board_link_to_it(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness_with(pool.clone(), Some(MARIA_ID), |base| base).await.unwrap();
+    seed_boards(&app).await.unwrap();
+    app.mock_free_guild(7);
+    zayden_app::guilds::GuildPresence::joined(
+        &pool,
+        7,
+        MARIA_ID.cast_signed(),
+        jiff::Timestamp::now(),
+    )
+    .await
+    .unwrap();
 
-    let outsider = app.get("/guild/9/levels", Some(ADMIN)).await.unwrap();
+    for (page, query, label, board) in [
+        ("levels", "?board=levels.xp", "See the levels leaderboard", "Levels"),
+        ("party", "?board=party.trivia", "See the trivia leaderboard", "Trivia"),
+        (
+            "party?bot=maria",
+            "?bot=maria&amp;board=party.trivia",
+            "See the trivia leaderboard",
+            "Trivia",
+        ),
+        (
+            "counting",
+            "?board=counting.users",
+            "See the counting leaderboards",
+            "Top counters",
+        ),
+        ("arcade", "?board=arcade.pie", "See the arcade leaderboards", "Pie Catch"),
+    ] {
+        let html = app.page(&format!("/guild/7/{page}")).await.unwrap();
+        let href = format!("/guild/7/leaderboards{query}");
+        assert!(
+            html.contains(&format!(
+                r#"<p class="field-hint"><a href="{href}">{label}</a></p>"#
+            )),
+            "{page}: {html}"
+        );
+        assert!(!html.contains(r#"data-label="Rank""#), "{page}: {html}");
+
+        let linked = app.page(&href.replace("&amp;", "&")).await.unwrap();
+        assert!(
+            linked.contains(&format!("{board} \u{b7} This server, page 1"))
+                || (board == "Levels"
+                    && linked.contains("Nobody has earned XP yet.")),
+            "{page}: {linked}"
+        );
+    }
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_old_levels_board_addresses_move_for_an_admin(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+
+    for (query, target) in [
+        ("scope=global&page=2", "&scope=global&page=2"),
+        ("page=3", "&page=3"),
+        ("page=x", ""),
+        ("scope=guild", ""),
+        ("scope=global&board=arcade.pie&bot=maria&period=week", "&scope=global"),
+    ] {
+        let path = format!("/guild/7/levels?{query}");
+        let moved = app.get(&path, Some(ADMIN)).await.unwrap();
+        assert_eq!(moved.status, StatusCode::PERMANENT_REDIRECT, "{path}");
+        assert_eq!(
+            moved.location,
+            Some(format!("{LEVELS_BOARD}{target}")),
+            "{path}"
+        );
+
+        assert!(login_redirect(&app.get(&path, None).await.unwrap()), "{path}");
+        let member = app.get(&path, Some(MEMBER)).await.unwrap();
+        assert_eq!(member.status, StatusCode::OK, "{path}");
+        assert!(member.html.contains(FORBIDDEN), "{path}: {}", member.html);
+    }
+
+    let plain = app.page("/guild/7/levels?added=1").await.unwrap();
+    assert!(plain.contains(&title(LEVELS_TITLE)), "{plain}");
     assert!(
-        outsider
-            .html
-            .contains(&load_error("Couldn't load the leaderboard", FORBIDDEN))
-    );
-    let malformed = app.get("/guild/abc/levels", Some(ADMIN)).await.unwrap();
-    assert!(
-        malformed
-            .html
-            .contains(&load_error("Couldn't load the leaderboard", NOT_A_SERVER)),
-        "{}",
-        malformed.html
+        plain.contains(
+            r#"<h1>Levels</h1><p class="page-lead">Members earn XP by chatting. Choose which channels don't count.</p>"#
+        ),
+        "{plain}"
     );
 
     app.pool.close().await;
@@ -2758,7 +3118,8 @@ async fn an_unreachable_database_leaves_each_page_with_its_load_error() {
     let app = harness_without_database(pool).unwrap();
 
     for (path, title) in [
-        ("/guild/7/levels", "Couldn't load the leaderboard"),
+        ("/guild/7/levels", "Couldn't load the no-XP channels"),
+        ("/guild/7/leaderboards", "Couldn't load the leaderboard"),
         ("/guild/7/reaction-roles", "Couldn't load the reaction roles"),
         ("/guild/7/greetings", "Couldn't load the greetings"),
     ] {
@@ -3636,7 +3997,7 @@ async fn the_counting_page_refuses_webhooks_without_pro(
 }
 
 #[sqlx::test(migrator = "schema::MIGRATOR")]
-async fn the_counting_page_lists_channel_settings_math_help_and_the_leaderboard(
+async fn the_counting_page_lists_channel_settings_and_math_help(
     options: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
@@ -3653,7 +4014,6 @@ async fn the_counting_page_lists_channel_settings_math_help_and_the_leaderboard(
     for text in [
         "Settings for",
         "Math input",
-        "Leaderboard",
         "Save cap",
         "Automations",
         "Position roles",

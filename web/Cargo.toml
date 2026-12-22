@@ -14,16 +14,20 @@ workspace = true
 accounts = { workspace = true }
 arcade = { workspace = true }
 base64 = { workspace = true, features = ["alloc"] }
+contracts = { workspace = true }
 counting = { workspace = true }
 deadlock = { workspace = true }
 deadlock-protocol = { workspace = true }
 destiny2 = { workspace = true }
 discover = { workspace = true }
 dotenvy = { workspace = true }
+futures-util = { workspace = true, features = ["alloc"] }
+gambling = { workspace = true }
 governor = { workspace = true }
 greetings = { workspace = true }
 honeypot = { workspace = true }
 hosting = { workspace = true }
+jellyfin = { workspace = true }
 jiff = { workspace = true, features = ["std"] }
 jiff-sqlx = { workspace = true, features = ["postgres"] }
 levels = { workspace = true }

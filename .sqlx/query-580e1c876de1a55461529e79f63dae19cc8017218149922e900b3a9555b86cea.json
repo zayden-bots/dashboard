@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE counting_channels SET idx = 1700 WHERE channel_id = 21",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "580e1c876de1a55461529e79f63dae19cc8017218149922e900b3a9555b86cea"
+}
