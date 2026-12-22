@@ -385,9 +385,7 @@ impl From<levels::LevelsError> for EngagementError {
         match e {
             levels::LevelsError::BlockedChannelsFull => Self::BlockedChannelsFull,
             other @ (levels::LevelsError::Discord(_)
-            | levels::LevelsError::Database(_)
-            | levels::LevelsError::Internal(_)
-            | levels::LevelsError::NotRanked) => server_err(other),
+            | levels::LevelsError::Database(_)) => server_err(other),
         }
     }
 }

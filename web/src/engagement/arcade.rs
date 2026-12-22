@@ -44,8 +44,7 @@ fn arcade_error(error: ArcadeError) -> EngagementError {
         | ArcadeError::GameExpired
         | ArcadeError::NoWords
         | ArcadeError::ScrambleRunning
-        | ArcadeError::PieTaken
-        | ArcadeError::NotRanked) => server_err(other),
+        | ArcadeError::PieTaken) => server_err(other),
     }
 }
 

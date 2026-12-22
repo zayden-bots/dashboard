@@ -209,7 +209,6 @@ fn counting_error(error: CountingError) -> EngagementError {
         | CountingError::GuildOnly
         | CountingError::NotManager
         | CountingError::MissingOption(_)
-        | CountingError::InvalidCustomId(_)
         | CountingError::NoCountingChannels
         | CountingError::NotEnoughSaves
         | CountingError::GuildSavesFull
