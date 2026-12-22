@@ -33,7 +33,6 @@ use crate::components::flash::flash;
 use crate::engagement::EngagementError;
 use crate::engagement::counting::{
     AddAutomationForm,
-    AddPositionRoleForm,
     BypassForm,
     CapForm,
     CountForm,
@@ -44,7 +43,6 @@ use crate::engagement::counting::{
     ModeForm,
     RemoveAutomationForm,
     RemoveFilterForm,
-    RemovePositionRoleForm,
     RulesForm,
     TimeoutForm,
     UniqueRolesForm,
@@ -54,13 +52,11 @@ use crate::engagement::counting::{
     add_counting_bypass,
     add_counting_channel,
     add_counting_filter,
-    add_counting_position_role,
     load_counting_page,
     remove_counting_automation,
     remove_counting_bypass,
     remove_counting_channel,
     remove_counting_filter,
-    remove_counting_position_role,
     save_counting_cap,
     save_counting_fail_role,
     save_counting_goal,
@@ -101,8 +97,6 @@ const UNIQUE_ROLES_FORM: &str = "counting-unique-roles";
 const TIMEOUT_FORM: &str = "counting-timeout";
 const AUTOMATION_ADD_FORM: &str = "counting-automation-add";
 const AUTOMATION_REMOVE_FORM: &str = "counting-automation-remove";
-const POSITION_ADD_FORM: &str = "counting-position-add";
-const POSITION_REMOVE_FORM: &str = "counting-position-remove";
 const LIVEBOARD_FORM: &str = "counting-liveboard";
 const FILTER_ADD_FORM: &str = "counting-filter-add";
 const FILTER_REMOVE_FORM: &str = "counting-filter-remove";
@@ -121,8 +115,6 @@ const CHANNEL_FORMS: &[&str] = &[
     TIMEOUT_FORM,
     AUTOMATION_ADD_FORM,
     AUTOMATION_REMOVE_FORM,
-    POSITION_ADD_FORM,
-    POSITION_REMOVE_FORM,
     LIVEBOARD_FORM,
     FILTER_ADD_FORM,
     FILTER_REMOVE_FORM,
@@ -146,8 +138,6 @@ enum CountingAction {
     SaveTimeoutRole,
     AddAutomation,
     RemoveAutomation,
-    AddPositionRole,
-    RemovePositionRole,
     SaveLiveboard,
     AddFilter,
     RemoveFilter,
@@ -171,8 +161,6 @@ impl FormAction for CountingAction {
         Self::SaveTimeoutRole,
         Self::AddAutomation,
         Self::RemoveAutomation,
-        Self::AddPositionRole,
-        Self::RemovePositionRole,
         Self::SaveLiveboard,
         Self::AddFilter,
         Self::RemoveFilter,
@@ -196,8 +184,6 @@ impl FormAction for CountingAction {
             Self::SaveTimeoutRole => "save-timeout-role",
             Self::AddAutomation => "add-automation",
             Self::RemoveAutomation => "remove-automation",
-            Self::AddPositionRole => "add-position-role",
-            Self::RemovePositionRole => "remove-position-role",
             Self::SaveLiveboard => "save-liveboard",
             Self::AddFilter => "add-filter",
             Self::RemoveFilter => "remove-filter",
@@ -228,8 +214,6 @@ impl CountingAction {
             Self::SaveTimeoutRole => TIMEOUT_FORM,
             Self::AddAutomation => AUTOMATION_ADD_FORM,
             Self::RemoveAutomation => AUTOMATION_REMOVE_FORM,
-            Self::AddPositionRole => POSITION_ADD_FORM,
-            Self::RemovePositionRole => POSITION_REMOVE_FORM,
             Self::SaveLiveboard => LIVEBOARD_FORM,
             Self::AddFilter => FILTER_ADD_FORM,
             Self::RemoveFilter => FILTER_REMOVE_FORM,
@@ -253,8 +237,6 @@ impl CountingAction {
             | Self::SaveTimeoutRole
             | Self::AddAutomation
             | Self::RemoveAutomation
-            | Self::AddPositionRole
-            | Self::RemovePositionRole
             | Self::SaveLiveboard
             | Self::AddFilter
             | Self::RemoveFilter
@@ -283,8 +265,6 @@ impl CountingAction {
             Self::SaveTimeoutRole => "Timeout role saved.",
             Self::AddAutomation => "Automation added.",
             Self::RemoveAutomation => "Automation removed.",
-            Self::AddPositionRole => "Position role added.",
-            Self::RemovePositionRole => "Position role removed.",
             Self::SaveLiveboard => "Liveboard saved. It appears within a minute.",
             Self::AddFilter => "Filter added. It applies within a minute.",
             Self::RemoveFilter => "Filter removed.",
@@ -413,16 +393,6 @@ async fn save(
             let form = RemoveAutomationForm::from_pairs(pairs)?;
             form.ensure_path_guild(guild_id)?;
             remove_counting_automation(cx, &form).await
-        },
-        CountingAction::AddPositionRole => {
-            let form = AddPositionRoleForm::from_pairs(pairs)?;
-            form.ensure_path_guild(guild_id)?;
-            add_counting_position_role(cx, &form).await
-        },
-        CountingAction::RemovePositionRole => {
-            let form = RemovePositionRoleForm::from_pairs(pairs)?;
-            form.ensure_path_guild(guild_id)?;
-            remove_counting_position_role(cx, &form).await
         },
         CountingAction::SaveLiveboard => {
             let form = LiveboardForm::from_pairs(pairs)?;

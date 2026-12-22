@@ -981,7 +981,6 @@ async fn deadlock_starts_without_an_announcement(pool: PgPool) {
             include_news: false,
             summary_channel_id: None,
             squad_channel_id: None,
-            squad_leaderboard: false,
         }))
     );
 }

@@ -157,8 +157,6 @@ fn action_names_are_distinct_path_segments() {
         "save-timeout-role",
         "add-automation",
         "remove-automation",
-        "add-position-role",
-        "remove-position-role",
         "save-liveboard",
         "add-filter",
         "remove-filter",

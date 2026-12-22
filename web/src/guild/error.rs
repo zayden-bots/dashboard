@@ -28,6 +28,8 @@ pub enum GuildError {
     WikiUrlScheme,
     #[error("invalid role")]
     InvalidRole,
+    #[error("{0}")]
+    VerifiedRole(String),
     #[error("that role is already a support role")]
     DuplicateSupportRole,
     #[error("that role is already pinged")]

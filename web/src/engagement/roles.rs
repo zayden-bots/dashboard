@@ -1,24 +1,41 @@
-use counting::roles::below;
 use topcoat::context::Cx;
 use twilight_model::guild::Role;
 use twilight_model::id::Id;
-use zayden_core::ELEVATED_PERMISSIONS;
+use twilight_model::id::marker::UserMarker;
+use zayden_app::applications::{ApplicationStore, Slot};
+use zayden_core::roles::{RoleFacts, RoleRefusal, ceiling, refusal};
 
-use super::error::EngagementError;
-use crate::auth::{GuildAccess, current_user_id, guild_admin_context, guild_client};
-
-fn position_i16(position: i64, fallback: i16) -> i16 {
-    i16::try_from(position).unwrap_or(fallback)
-}
+use super::error::{EngagementError, server_err};
+use crate::auth::{
+    GuildAccess,
+    RoleInfo,
+    app_state,
+    current_user_id,
+    guild_admin_context,
+    guild_client,
+};
+use crate::guild::seat;
 
 #[must_use]
-pub fn ceiling(member_roles: &[u64], roles: &[(u64, i64)]) -> i16 {
-    member_roles
-        .iter()
-        .filter_map(|id| roles.iter().find(|(role, _)| role == id))
-        .map(|(_, position)| position_i16(*position, i16::MIN))
-        .max()
-        .unwrap_or(0)
+pub fn role_facts(role: &Role) -> RoleFacts {
+    let edge = if role.position < 0 { i16::MIN } else { i16::MAX };
+    RoleFacts {
+        id: role.id.get(),
+        position: i16::try_from(role.position).unwrap_or(edge),
+        managed: role.managed,
+        permissions: role.permissions.bits(),
+    }
+}
+
+const fn refused(refusal: RoleRefusal) -> EngagementError {
+    match refusal {
+        RoleRefusal::Unknown => EngagementError::CountingUnknownRole,
+        RoleRefusal::Unsafe => EngagementError::RoleUnsafe,
+        RoleRefusal::AboveBot => EngagementError::RoleAboveBot,
+        RoleRefusal::AboveMember => EngagementError::RoleAboveMember,
+        RoleRefusal::NeedManageRoles => EngagementError::RoleNeedManageRoles,
+        RoleRefusal::BotNeedsManageRoles => EngagementError::RoleRefused(refusal),
+    }
 }
 
 pub fn find_role_in(roles: &[Role], role: u64) -> Result<&Role, EngagementError> {
@@ -41,21 +58,70 @@ pub async fn find_role(
     find_role_in(&roles, role).cloned()
 }
 
-// serenity's `Permissions` is not a dependency of the dashboard, so this mirrors
-// `zayden_core::is_safe_role`; tests/engagement_roles.rs checks they agree.
-#[must_use]
-pub const fn safe_role(guild_id: i64, role: &Role) -> bool {
-    role.id.get() != guild_id.cast_unsigned()
-        && !role.managed
-        && role.permissions.bits() & ELEVATED_PERMISSIONS.bits() == 0
+pub(super) struct ListedRoles {
+    pub assignable: Vec<RoleInfo>,
+    pub unassignable: Vec<RoleInfo>,
 }
 
-/// Fails with the role-specific refusal: `RoleNeedManageRoles`,
-/// `RoleUnsafe`, `RoleAboveBot` or `RoleAboveMember`.
+/// The guild's roles, highest first.
+pub(super) async fn listed_roles(
+    cx: &Cx,
+    guild_id: i64,
+) -> Result<ListedRoles, EngagementError> {
+    let guild = Id::new_checked(guild_id.cast_unsigned())
+        .ok_or(EngagementError::Invalid("guild id"))?;
+    let http = guild_client(cx, guild_id).await?;
+    let mut roles = http.roles(guild).await?.model().await?;
+    roles.sort_by_key(|role| std::cmp::Reverse(role.position));
+
+    let mut listed =
+        ListedRoles { assignable: Vec::new(), unassignable: Vec::new() };
+    for role in &roles {
+        let info = RoleInfo {
+            id: role.id.to_string(),
+            name: role.name.clone(),
+            color: role.colors.primary_color,
+        };
+        let facts = role_facts(role);
+        if refusal(guild_id.cast_unsigned(), &facts, i16::MAX, None).is_none() {
+            listed.assignable.push(info);
+        } else {
+            listed.unassignable.push(info);
+        }
+    }
+
+    Ok(listed)
+}
+
+async fn bot_user_id(
+    cx: &Cx,
+    http: &twilight_http::Client,
+    guild_id: i64,
+    slot: Slot,
+) -> Result<Id<UserMarker>, EngagementError> {
+    if slot == Slot::Zayden {
+        return Ok(http.current_user().await?.model().await?.id);
+    }
+
+    let app = app_state(cx)?;
+    let seat = seat::seat(app, guild_id, slot).await?;
+    let user = ApplicationStore::bot_user_id(&app.db, seat.application_id)
+        .await
+        .map_err(server_err)?
+        .ok_or_else(|| EngagementError::BotAbsent(slot.name()))?;
+
+    Id::new_checked(user.cast_unsigned()).ok_or(EngagementError::Invalid("user id"))
+}
+
+/// Whether the bot of `slot` may hand out the role and the caller may set that up.
+///
+/// Fails with `RoleNeedManageRoles`, `CountingUnknownRole`, `RoleUnsafe`,
+/// `RoleAboveBot` or `RoleAboveMember`.
 pub async fn check_role(
     cx: &Cx,
     guild: &str,
     guild_id: i64,
+    slot: Slot,
     role: u64,
 ) -> Result<(), EngagementError> {
     let context = guild_admin_context(cx, guild).await?;
@@ -68,21 +134,19 @@ pub async fn check_role(
         .ok_or(EngagementError::Invalid("guild id"))?;
     let all = http.roles(guild_ref).await?.model().await?;
 
-    let found = find_role_in(&all, role)?;
-    if !safe_role(guild_id, found) {
-        return Err(EngagementError::RoleUnsafe);
+    let found = role_facts(find_role_in(&all, role)?);
+    // An unsafe role is refused before anyone's own roles are looked up.
+    if let Some(refusal) = refusal(guild_id.cast_unsigned(), &found, i16::MAX, None)
+    {
+        return Err(refused(refusal));
     }
-    let target = position_i16(found.position, i16::MAX);
-    let positions: Vec<(u64, i64)> =
-        all.iter().map(|r| (r.id.get(), r.position)).collect();
+    let facts: Vec<RoleFacts> = all.iter().map(role_facts).collect();
 
-    let bot = http.current_user().await?.model().await?;
-    let bot_member = http.guild_member(guild_ref, bot.id).await?.model().await?;
+    let bot = bot_user_id(cx, &http, guild_id, slot).await?;
+    let bot_member = http.guild_member(guild_ref, bot).await?.model().await?;
     let bot_roles: Vec<u64> = bot_member.roles.iter().map(|id| id.get()).collect();
-    if !below(target, ceiling(&bot_roles, &positions)) {
-        return Err(EngagementError::RoleAboveBot);
-    }
 
+    let mut invoker_ceiling = None;
     if context.access == GuildAccess::Member {
         let owner = http.guild(guild_ref).await?.model().await?.owner_id;
         let user = current_user_id(cx).await?.cast_unsigned();
@@ -91,12 +155,16 @@ pub async fn check_role(
                 Id::new_checked(user).ok_or(EngagementError::Invalid("user id"))?;
             let member =
                 http.guild_member(guild_ref, user_ref).await?.model().await?;
-            let roles: Vec<u64> = member.roles.iter().map(|id| id.get()).collect();
-            if !below(target, ceiling(&roles, &positions)) {
-                return Err(EngagementError::RoleAboveMember);
-            }
+            let held: Vec<u64> = member.roles.iter().map(|id| id.get()).collect();
+            invoker_ceiling = Some(ceiling(&held, &facts));
         }
     }
 
-    Ok(())
+    refusal(
+        guild_id.cast_unsigned(),
+        &found,
+        ceiling(&bot_roles, &facts),
+        invoker_ceiling,
+    )
+    .map_or(Ok(()), |refusal| Err(refused(refusal)))
 }

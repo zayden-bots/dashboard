@@ -26,7 +26,7 @@ form_args! {
 }
 
 form_args! {
-    DeadlockSquadForm { guild, squad_channel_id, squad_leaderboard }
+    DeadlockSquadForm { guild, squad_channel_id }
 }
 
 pub async fn save_deadlock_settings(
@@ -133,14 +133,9 @@ pub async fn save_deadlock_squad(
         delivery::poster(cx, guild_id, DeliveryKind::DeadlockSquad, choice).await?;
     ensure_bot_can_post(cx, guild_id, channel_id, poster).await?;
 
-    squad_channel::upsert(
-        &app.db,
-        guild_id,
-        channel_id,
-        parse_flag(&form.squad_leaderboard),
-    )
-    .await
-    .map_err(server_err)?;
+    squad_channel::upsert(&app.db, guild_id, channel_id)
+        .await
+        .map_err(server_err)?;
 
     delivery::apply_delivery(cx, guild_id, DeliveryKind::DeadlockSquad, choice).await
 }

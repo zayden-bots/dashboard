@@ -45,14 +45,6 @@ form_args! {
 }
 
 form_args! {
-    AddPositionRoleForm { guild, channel_id, role_id, top_n }
-}
-
-form_args! {
-    RemovePositionRoleForm { guild, channel_id, role_id }
-}
-
-form_args! {
     LiveboardForm { guild, channel_id, target_channel_id }
 }
 
@@ -191,76 +183,6 @@ pub async fn remove_counting_automation(
         .map_err(counting_error)?
     {
         return Err(EngagementError::CountingRuleMissing);
-    }
-
-    Ok(())
-}
-
-pub fn parse_top_n(raw: &str) -> Result<i16, EngagementError> {
-    whole(raw, EngagementError::CountingTopN)
-        .ok()
-        .filter(|top| (1..=25).contains(top))
-        .and_then(|top| i16::try_from(top).ok())
-        .ok_or(EngagementError::CountingTopN)
-}
-
-pub async fn add_counting_position_role(
-    cx: &Cx,
-    form: &AddPositionRoleForm,
-) -> Result<(), EngagementError> {
-    let guild_id = zayden_guild(cx, &form.guild).await?;
-    let channel = parse_channel(&form.channel_id)?;
-    let pool = db_pool(cx)?;
-
-    if !is_pro(cx, guild_id).await {
-        return Err(EngagementError::CountingPositionPro);
-    }
-    let top_n = parse_top_n(&form.top_n)?;
-    let role = parse_snowflake("role id", &form.role_id)?;
-    check_role(cx, &form.guild, guild_id, role).await?;
-
-    automation_store::add_position_role(
-        pool,
-        guild_id,
-        channel,
-        role.cast_signed(),
-        top_n,
-    )
-    .await
-    .map_err(counting_error)?;
-
-    let application = application_id(cx, guild_id).await?;
-    tasks::ensure_sync_now(
-        pool,
-        application,
-        guild_id.cast_unsigned(),
-        channel.cast_unsigned(),
-    )
-    .await
-    .map_err(counting_error)?;
-
-    Ok(())
-}
-
-pub async fn remove_counting_position_role(
-    cx: &Cx,
-    form: &RemovePositionRoleForm,
-) -> Result<(), EngagementError> {
-    let guild_id = zayden_guild(cx, &form.guild).await?;
-    let channel = parse_channel(&form.channel_id)?;
-    let pool = db_pool(cx)?;
-
-    let role = parse_snowflake("role id", &form.role_id)?;
-    if !automation_store::remove_position_role(
-        pool,
-        guild_id,
-        channel,
-        role.cast_signed(),
-    )
-    .await
-    .map_err(counting_error)?
-    {
-        return Err(EngagementError::CountingRoleMissing);
     }
 
     Ok(())

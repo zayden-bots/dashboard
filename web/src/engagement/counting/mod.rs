@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use counting::automation::Rule;
-use counting::automation_store::{self, Liveboard, PositionRole};
+use counting::automation_store::{self, Liveboard};
 use counting::filter::{self, Filter};
 use counting::saves::{self, GuildSaves};
 use counting::sequence::Sequence;
@@ -13,6 +13,7 @@ use topcoat::context::Cx;
 use twilight_http::error::ErrorType;
 use twilight_http::request::AuditLogReason;
 use twilight_model::id::Id;
+use zayden_core::RoleError;
 
 mod automation;
 mod filters;
@@ -21,17 +22,12 @@ mod roles;
 
 pub use self::automation::{
     AddAutomationForm,
-    AddPositionRoleForm,
     LiveboardForm,
     ParsedRule,
     RemoveAutomationForm,
-    RemovePositionRoleForm,
     add_counting_automation,
-    add_counting_position_role,
     parse_rule,
-    parse_top_n,
     remove_counting_automation,
-    remove_counting_position_role,
     save_counting_liveboard,
 };
 pub use self::filters::{
@@ -60,7 +56,6 @@ use super::games::{
     zayden_present,
 };
 use super::parse::parse_snowflake;
-pub use super::roles::ceiling;
 use super::roles::find_role;
 use crate::auth::{
     ChannelInfo,
@@ -139,7 +134,6 @@ pub struct CountingPage {
 static NO_EXTRAS: ChannelExtras = ChannelExtras {
     filters: Vec::new(),
     automations: Vec::new(),
-    position_roles: Vec::new(),
     liveboard: None,
     runs: Vec::new(),
 };
@@ -155,7 +149,6 @@ impl CountingPage {
 pub struct ChannelExtras {
     pub filters: Vec<Filter>,
     pub automations: Vec<Rule>,
-    pub position_roles: Vec<PositionRole>,
     pub liveboard: Option<Liveboard>,
     pub runs: Vec<RunRecord>,
 }
@@ -175,8 +168,9 @@ fn counting_error(error: CountingError) -> EngagementError {
         CountingError::NotInSequence => EngagementError::CountingNotInSequence,
         CountingError::CountTooLarge => EngagementError::CountingTooLarge,
         CountingError::InvalidDuration => EngagementError::CountingFailRoleMinutes,
-        CountingError::NeedManageRoles => EngagementError::CountingNeedManageRoles,
-        CountingError::UnsafeFailRole => EngagementError::CountingUnsafeRole,
+        CountingError::Role(RoleError::Refused(refusal)) => {
+            EngagementError::RoleRefused(refusal)
+        },
         CountingError::BypassRoleLimit => EngagementError::CountingBypassFull,
         CountingError::WebhookNeedsPro => EngagementError::CountingWebhookPro,
         CountingError::NeedManageWebhooks => {
@@ -199,13 +193,11 @@ fn counting_error(error: CountingError) -> EngagementError {
         CountingError::RuleNotFound => EngagementError::CountingRuleMissing,
         CountingError::InvalidTimeoutRole => EngagementError::CountingTimeout,
         CountingError::LiveboardNeedsPro => EngagementError::CountingLiveboardPro,
-        CountingError::PositionRolesNeedPro => EngagementError::CountingPositionPro,
-        CountingError::PositionRoleLimit => EngagementError::CountingPositionFull,
-        CountingError::RoleTooHigh => EngagementError::CountingRoleTooHigh,
         other @ (CountingError::Database(_)
         | CountingError::Discord(_)
         | CountingError::Json(_)
         | CountingError::Contract(_)
+        | CountingError::Role(RoleError::Discord(_) | RoleError::Db(_))
         | CountingError::GuildOnly
         | CountingError::NotManager
         | CountingError::MissingOption(_)
@@ -273,7 +265,7 @@ const fn status_of(error: &twilight_http::Error) -> Option<u16> {
     }
 }
 
-async fn is_pro(cx: &Cx, guild_id: i64) -> bool {
+pub(super) async fn is_pro(cx: &Cx, guild_id: i64) -> bool {
     matches!(
         guild_server_tier(cx, guild_id.cast_unsigned()).await,
         Ok(Tier::Pro | Tier::Ultra)
@@ -319,11 +311,6 @@ pub async fn load_counting_page(
             automations: automation_store::list_rules(pool, guild_id, channel_id)
                 .await
                 .map_err(counting_error)?,
-            position_roles: automation_store::list_position_roles(
-                pool, guild_id, channel_id,
-            )
-            .await
-            .map_err(counting_error)?,
             liveboard: automation_store::liveboard(pool, channel_id)
                 .await
                 .map_err(counting_error)?,

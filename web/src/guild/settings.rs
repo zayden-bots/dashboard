@@ -9,7 +9,10 @@ use super::access::admin_app;
 use super::error::{GuildError, server_err};
 use super::form::form_args;
 use super::parse::{parse_flag, parse_id, parse_max_partners};
+use super::seat::ZAYDEN_ONLY;
 use crate::auth::{AuthError, GuildIds, guild_client};
+use crate::engagement::EngagementError;
+use crate::engagement::roles::check_role;
 
 form_args! {
     ChannelSettingsForm {
@@ -94,6 +97,36 @@ fn role_ids(artist: &str, sleep: &str, verified: &str) -> RoleIds {
     [parse_id(artist), parse_id(sleep), parse_id(verified)]
 }
 
+async fn check_verified_role(
+    cx: &Cx,
+    app: &ZaydenAppState,
+    guild: &str,
+    guild_id: i64,
+    [_, _, verified]: RoleIds,
+) -> Result<(), GuildError> {
+    let Some(role) = verified else {
+        return Ok(());
+    };
+    let stored = app.settings.roles.get(guild_id).await.map_err(server_err)?;
+    if stored.verified_role_id == Some(role) {
+        return Ok(());
+    }
+
+    check_role(cx, guild, guild_id, ZAYDEN_ONLY, role.cast_unsigned()).await.map_err(
+        |error| {
+            if let EngagementError::Auth(auth) = error {
+                GuildError::Auth(auth)
+            } else if let EngagementError::Guild(inner) = error {
+                inner
+            } else if matches!(error, EngagementError::Server(_)) {
+                server_err(error)
+            } else {
+                GuildError::VerifiedRole(error.to_string())
+            }
+        },
+    )
+}
+
 async fn write_channels(
     app: &ZaydenAppState,
     guild_id: i64,
@@ -161,6 +194,7 @@ pub async fn save_role_settings(
         .fold(GuildIds::default(), |ids, id| ids.role(*id))
         .ensure_in(cx, guild_id)
         .await?;
+    check_verified_role(cx, app, &form.guild, guild_id, roles).await?;
 
     write_roles(app, guild_id, roles).await.map_err(server_err)
 }
@@ -181,6 +215,7 @@ pub async fn save_server_settings(
 
     let ids = channels.iter().fold(GuildIds::default(), |ids, id| ids.channel(*id));
     roles.iter().fold(ids, |ids, id| ids.role(*id)).ensure_in(cx, guild_id).await?;
+    check_verified_role(cx, app, &form.guild, guild_id, roles).await?;
 
     write_channels(app, guild_id, channels).await.map_err(server_err)?;
     write_roles(app, guild_id, roles).await.map_err(|e| GuildError::PartlySaved {

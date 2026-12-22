@@ -101,7 +101,8 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         EngagementError::UnknownField(name)
         | EngagementError::DuplicateField(name) => Some(name.as_str()),
         EngagementError::MissingField(name)
-        | EngagementError::CountingNumber(name) => Some(*name),
+        | EngagementError::CountingNumber(name)
+        | EngagementError::RewardTextChannel(name) => Some(*name),
         EngagementError::Invalid("channel id")
         | EngagementError::ChannelAlreadyListed
         | EngagementError::ChannelListFull(_)
@@ -113,7 +114,8 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         | EngagementError::CountingChannelsFull
         | EngagementError::BlockedChannelListed
         | EngagementError::BlockedChannelsFull
-        | EngagementError::BlockedChannelMissing => Some("channel_id"),
+        | EngagementError::BlockedChannelMissing
+        | EngagementError::RewardChannelBoard => Some("channel_id"),
         EngagementError::PieRate => Some("rate"),
         EngagementError::CountingConsecutive => Some("consecutive"),
         EngagementError::CountingCooldown => Some("cooldown"),
@@ -129,17 +131,19 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         | EngagementError::CountingUnknownRole
         | EngagementError::CountingBypassFull
         | EngagementError::CountingRuleNeedsRole
-        | EngagementError::CountingPositionPro
-        | EngagementError::CountingPositionFull
         | EngagementError::CountingRoleTooHigh
-        | EngagementError::TierRoleTaken
-        | EngagementError::TriviaUnsafeRole
-        | EngagementError::TriviaRoleOverlap
-        | EngagementError::TriviaNeedManageRoles
         | EngagementError::RoleNeedManageRoles
         | EngagementError::RoleUnsafe
         | EngagementError::RoleAboveBot
-        | EngagementError::RoleAboveMember => Some("role_id"),
+        | EngagementError::RoleAboveMember
+        | EngagementError::RoleRefused(_)
+        | EngagementError::RewardNothing => Some("role_id"),
+        EngagementError::RewardStat => Some("stat"),
+        EngagementError::RewardThreshold => Some("threshold"),
+        EngagementError::RewardBoard | EngagementError::RewardPro => Some("board"),
+        EngagementError::RewardShape => Some("scope"),
+        EngagementError::RewardPlaces => Some("places"),
+        EngagementError::RewardAllTime => Some("announce_channel_id"),
         EngagementError::CountingWebhookPro
         | EngagementError::CountingWebhookPermission
         | EngagementError::CountingWebhookFailed => Some("enabled"),
@@ -159,7 +163,6 @@ fn field_of(error: &EngagementError) -> Option<&str> {
             Some("trigger")
         },
         EngagementError::CountingTimeout => Some("fails"),
-        EngagementError::CountingTopN => Some("top_n"),
         EngagementError::CountingLiveboardPro
         | EngagementError::CountingLiveboardAccess => Some("target_channel_id"),
         EngagementError::EmojiAlreadyMapped => Some("emoji"),
@@ -173,7 +176,6 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         EngagementError::PromptBody | EngagementError::PromptWyr => Some("body"),
         EngagementError::PromptTrivia => Some("choice_1"),
         EngagementError::InvalidRevealSecs => Some("reveal_secs"),
-        EngagementError::TooManyTiers => Some("points"),
         EngagementError::QotdHour | EngagementError::ChessHour => Some("hour"),
         EngagementError::Invalid(_)
         | EngagementError::PromptNotFound
@@ -184,7 +186,9 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         | EngagementError::Server(_)
         | EngagementError::ImageNotFound
         | EngagementError::CountingRuleMissing
-        | EngagementError::CountingRoleMissing
+        | EngagementError::RewardExists
+        | EngagementError::RewardFull(_)
+        | EngagementError::RewardMissing
         | EngagementError::CountingFilterMissing
         | EngagementError::CountingUnlockDenied
         | EngagementError::GuildMismatch => None,

@@ -14,7 +14,7 @@ use super::dto::ReactionRoleInfo;
 use super::error::EngagementError;
 use super::form::form_args;
 use super::parse::{guild_ref, parse_snowflake, usable_id};
-use super::roles::{check_role, safe_role};
+use super::roles::{ListedRoles, check_role, listed_roles};
 use crate::auth::{
     ChannelInfo,
     GuildIds,
@@ -24,6 +24,7 @@ use crate::auth::{
     guild_client,
     list_guild_channels,
 };
+use crate::guild::seat::ZAYDEN_ONLY;
 
 form_args! {
     AddReactionRoleForm { guild, channel_id, message_id, role_id, emoji }
@@ -104,34 +105,6 @@ pub async fn list_reaction_roles(
         .collect())
 }
 
-struct GuildRoles {
-    assignable: Vec<RoleInfo>,
-    unassignable: Vec<RoleInfo>,
-}
-
-async fn load_roles(cx: &Cx, guild_id: i64) -> Option<GuildRoles> {
-    let guild = Id::new_checked(guild_id.cast_unsigned())?;
-    let http = guild_client(cx, guild_id).await.ok()?;
-    let mut roles = http.roles(guild).await.ok()?.model().await.ok()?;
-    roles.sort_by_key(|role| std::cmp::Reverse(role.position));
-
-    let (assignable, unassignable) = roles
-        .iter()
-        .map(|role| {
-            (safe_role(guild_id, role), RoleInfo {
-                id: role.id.to_string(),
-                name: role.name.clone(),
-                color: role.colors.primary_color,
-            })
-        })
-        .partition::<Vec<_>, _>(|(safe, _)| *safe);
-
-    Some(GuildRoles {
-        assignable: assignable.into_iter().map(|(_, role)| role).collect(),
-        unassignable: unassignable.into_iter().map(|(_, role)| role).collect(),
-    })
-}
-
 /// The mappings plus the guild's channels and assignable roles for the pickers
 /// and the table. A failed channel or role listing reads as an empty one.
 pub async fn load_reaction_roles_page(
@@ -141,10 +114,10 @@ pub async fn load_reaction_roles_page(
     let guild_id = admin_guild_id(cx, guild).await?;
     let mappings = list_reaction_roles(cx, guild).await?;
     let channels = list_guild_channels(cx, guild).await.unwrap_or_default();
-    let roles = load_roles(cx, guild_id).await;
+    let roles = listed_roles(cx, guild_id).await.ok();
     let roles_known = roles.is_some();
-    let GuildRoles { assignable, unassignable } = roles
-        .unwrap_or(GuildRoles { assignable: Vec::new(), unassignable: Vec::new() });
+    let ListedRoles { assignable, unassignable } = roles
+        .unwrap_or(ListedRoles { assignable: Vec::new(), unassignable: Vec::new() });
 
     Ok(ReactionRolesPage {
         mappings,
@@ -177,7 +150,7 @@ pub async fn add_reaction_role(
         .ensure_in(cx, guild_id)
         .await?;
 
-    check_role(cx, &form.guild, guild_id, role).await?;
+    check_role(cx, &form.guild, guild_id, ZAYDEN_ONLY, role).await?;
 
     let role = usable_id("role", role)?.get();
     let channel =

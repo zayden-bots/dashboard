@@ -44,8 +44,6 @@ fn trivia_form_carries_review_correct() {
         ("reveal_secs", "30"),
         ("review_channel_id", ""),
         ("review_correct", "true"),
-        ("weekly_role_id", ""),
-        ("monthly_role_id", ""),
     ]))
     .unwrap();
     assert_eq!(form.review_correct, "true");

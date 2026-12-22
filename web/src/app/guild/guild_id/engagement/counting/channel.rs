@@ -6,8 +6,9 @@ use counting::system::NumberSystem;
 use topcoat::Result;
 use topcoat::context::Cx;
 use topcoat::view::{View, ViewExt, component, view};
+use zayden_app::applications::Slot;
 
-use super::automation::{automations, liveboard_form, position_roles};
+use super::automation::{automations, liveboard_form};
 use super::filters::message_filters;
 use super::goal::goal_form;
 use super::history::history;
@@ -25,6 +26,7 @@ use super::{
     channel_section,
 };
 use crate::app::guild::guild_id::engagement::action::form_action;
+use crate::app::guild::guild_id::engagement::rewards::rewards_hint;
 use crate::app::guild::guild_id::engagement::state::PageState;
 use crate::components::button::{ButtonSize, ButtonVariant, button_variants};
 use crate::components::confirm_dialog::confirm_dialog;
@@ -104,12 +106,7 @@ pub(super) async fn channel_panel(
             bypass_forms(guild_id: guild_id, page: page, config: config, state: state)
             message_filters(guild_id: guild_id, page: page, config: config, state: state)
             automations(guild_id: guild_id, page: page, config: config, state: state)
-            position_roles(
-                guild_id: guild_id,
-                page: page,
-                config: config,
-                state: state
-            )
+            rewards_hint(guild_id: guild_id, bot: Slot::Zayden)
             liveboard_form(
                 guild_id: guild_id,
                 page: page,

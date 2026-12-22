@@ -69,6 +69,9 @@ const LEADERBOARDS: ModuleNav = ModuleNav {
     module_id: None,
 };
 
+const REWARDS: ModuleNav =
+    ModuleNav { label: "Rewards", dest: Dest::Page("rewards"), module_id: None };
+
 const REACTION_ROLES: ModuleNav = ModuleNav {
     label: "Reaction roles",
     dest: Dest::Page("reaction-roles"),
@@ -208,7 +211,7 @@ pub struct NavGroup {
 pub const GROUPS: &[NavGroup] = &[
     NavGroup {
         label: "Community",
-        entries: &[GREETINGS, LEVELS, LEADERBOARDS, REACTION_ROLES, FAMILY],
+        entries: &[GREETINGS, LEVELS, LEADERBOARDS, REWARDS, REACTION_ROLES, FAMILY],
     },
     NavGroup { label: "Support & safety", entries: &[SUPPORT, HONEYPOT] },
     NavGroup {
@@ -225,6 +228,7 @@ pub const MODULES: &[ModuleNav] = &[
     GREETINGS,
     LEVELS,
     LEADERBOARDS,
+    REWARDS,
     REACTION_ROLES,
     FAMILY,
     SUPPORT,

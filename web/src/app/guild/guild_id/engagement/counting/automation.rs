@@ -1,5 +1,4 @@
 use counting::automation::{FREE_RULES, PRO_RULES, action_text, trigger_text};
-use counting::automation_store::POSITION_ROLE_CAP;
 use counting::settings::ChannelConfig;
 use topcoat::Result;
 use topcoat::context::Cx;
@@ -12,8 +11,6 @@ use super::{
     CountingAction,
     LIVEBOARD_FORM,
     PAGE,
-    POSITION_ADD_FORM,
-    POSITION_REMOVE_FORM,
     UNLOCK_FORM,
 };
 use crate::app::guild::guild_id::engagement::action::form_action;
@@ -21,7 +18,6 @@ use crate::app::guild::guild_id::engagement::state::PageState;
 use crate::components::button::{ButtonSize, ButtonVariant, button_variants};
 use crate::components::confirm_dialog::confirm_dialog;
 use crate::components::field_row::{
-    Range,
     form_summary,
     select_row,
     text_row,
@@ -256,132 +252,6 @@ pub(super) async fn automations(
                 </button>
             </div>
         </form>
-    }
-    .boxed())
-}
-
-#[component]
-async fn position_item(
-    cx: &Cx,
-    guild_id: &str,
-    cid: &str,
-    role_id: i64,
-    text: String,
-) -> Result<impl View> {
-    let action = form_action(guild_id, PAGE, CountingAction::RemovePositionRole);
-    let role = role_id.to_string();
-    let trigger_label = format!("Remove {text}");
-
-    Ok(view! {
-        <li class="flex items-center gap-2">
-            <span>(text.as_str())</span>
-            <form method="post" action=(action) data-pending="">
-                <input type="hidden" name="guild" value=(guild_id)>
-                <input type="hidden" name="channel_id" value=(cid)>
-                <input type="hidden" name="role_id" value=(role.as_str())>
-                <button
-                    type="submit"
-                    class=(button_variants(ButtonVariant::Ghost, ButtonSize::Sm))
-                    aria-label=(trigger_label.as_str())
-                >
-                    "Remove"
-                </button>
-            </form>
-        </li>
-    })
-}
-
-#[component]
-pub(super) async fn position_roles(
-    cx: &Cx,
-    guild_id: &str,
-    page: &CountingPage,
-    config: &ChannelConfig,
-    state: &PageState,
-) -> Result<impl View> {
-    let cid = config.channel_id.to_string();
-    let add_form = format!("{POSITION_ADD_FORM}-{cid}");
-    let remove_form = format!("{POSITION_REMOVE_FORM}-{cid}");
-    let sent = state.sent_for_channel(POSITION_ADD_FORM, config.channel_id);
-    let sent_remove =
-        state.sent_for_channel(POSITION_REMOVE_FORM, config.channel_id);
-    let rows = &page.extras_for(config.channel_id).position_roles;
-    let infos = page.roles.as_deref().unwrap_or_default();
-    let hint = format!(
-        "{} of {POSITION_ROLE_CAP}. Updated every few minutes from the all-time top counters of this channel.",
-        rows.len()
-    );
-
-    Ok(view! {
-        <h3 class="label">"Position roles"</h3>
-        if !page.pro {
-            plan_note(tier: "Pro", text: "Position roles need Zayden Pro.")
-            if !rows.is_empty() {
-                <p class="field-hint">"Paused until the server has Zayden Pro."</p>
-            }
-        }
-        if let Some(message) = sent_remove.summary() {
-            form_summary(form: &remove_form, message: message, outcome: "Not removed")
-        }
-        if rows.is_empty() {
-            <p class="page-lead">"No position roles."</p>
-        } else {
-            <ul class="flex flex-col gap-2">
-                #[key(row.role_id)]
-                for row in rows {
-                    position_item(
-                        guild_id: guild_id,
-                        cid: &cid,
-                        role_id: row.role_id,
-                        text: format!(
-                            "{} — top {}",
-                            role_label(infos, &row.role_id.to_string()),
-                            row.top_n
-                        )
-                    )
-                }
-            </ul>
-        }
-        <form
-            method="post"
-            action=(form_action(guild_id, PAGE, CountingAction::AddPositionRole))
-            data-pending=""
-        >
-            if let Some(message) = sent.summary() {
-                form_summary(form: &add_form, message: message, outcome: "Not added")
-            }
-            <input type="hidden" name="guild" value=(guild_id)>
-            <input type="hidden" name="channel_id" value=(cid.as_str())>
-            select_row(
-                form: &add_form,
-                name: "role_id",
-                label: "Role",
-                selected: sent.value("role_id", ""),
-                options: role_choices(page, &[]),
-                required: true,
-                empty: "(pick a role)",
-                error: sent.error("role_id")
-            )
-            text_row(
-                form: &add_form,
-                name: "top_n",
-                label: "Top",
-                value: sent.value("top_n", ""),
-                range: Some(Range { min: 1, max: Some(25) }),
-                required: true,
-                error: sent.error("top_n")
-            )
-            <div class="form-actions">
-                <button
-                    type="submit"
-                    class=(button_variants(ButtonVariant::Secondary, ButtonSize::Md))
-                    data-pending-label="Adding\u{2026}"
-                >
-                    "Add position role"
-                </button>
-            </div>
-        </form>
-        <p class="field-hint">(hint.as_str())</p>
     }
     .boxed())
 }

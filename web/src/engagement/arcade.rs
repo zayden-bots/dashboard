@@ -33,6 +33,7 @@ fn arcade_error(error: ArcadeError) -> EngagementError {
         other @ (ArcadeError::Database(_)
         | ArcadeError::Discord(_)
         | ArcadeError::Json(_)
+        | ArcadeError::Contract(_)
         | ArcadeError::GuildOnly
         | ArcadeError::NotManager
         | ArcadeError::MissingOption(_)

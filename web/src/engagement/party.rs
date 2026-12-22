@@ -105,12 +105,8 @@ pub(super) fn party_error(
         | PartyError::UnexpectedTrivia
         | PartyError::OpenWithChoices
         | PartyError::InvalidQuestion => EngagementError::PromptTrivia,
-        PartyError::InvalidRole => EngagementError::TriviaUnsafeRole,
-        PartyError::RoleOverlap => EngagementError::TriviaRoleOverlap,
         PartyError::InvalidAnswer => EngagementError::Invalid("answer"),
         PartyError::InvalidRevealSecs => EngagementError::InvalidRevealSecs,
-        PartyError::TooManyTiers => EngagementError::TooManyTiers,
-        PartyError::TierRoleTaken => EngagementError::TierRoleTaken,
         PartyError::NotFound => EngagementError::PromptNotFound,
         PartyError::DeckFull => EngagementError::DeckFull,
         PartyError::InvalidQotdHour => EngagementError::QotdHour,
@@ -119,12 +115,6 @@ pub(super) fn party_error(
         },
         PartyError::UnknownValue { field: "kind", .. } => {
             EngagementError::Invalid("kind")
-        },
-        PartyError::UnknownValue { field: "role", .. } => {
-            EngagementError::Invalid("role")
-        },
-        PartyError::UnknownValue { field: "points", .. } => {
-            EngagementError::Invalid("points")
         },
         other @ (PartyError::Database(_)
         | PartyError::Changed
@@ -153,8 +143,7 @@ pub(super) fn party_error(
         | PartyError::NotOurMessage
         | PartyError::ReportCooldown
         | PartyError::NotStaff
-        | PartyError::NeedsManageRoles
-        | PartyError::RoleTooHigh
+        | PartyError::Contract(_)
         | PartyError::Ai(_)) => server_err(other),
     }
 }

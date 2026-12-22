@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE board_posts SET message_id = 5 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6afe85f967fab83b3df4c6c8e2c5baaf15fdbea6b311d04ee220ac5f235ed5e2"
+}

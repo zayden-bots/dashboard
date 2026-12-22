@@ -2,6 +2,7 @@ use std::fmt::Display;
 
 use topcoat::router::error::SeeOther;
 use twilight_http::response::DeserializeBodyError;
+use zayden_core::RoleRefusal;
 
 use crate::auth::AuthError;
 use crate::form::FieldError;
@@ -165,14 +166,6 @@ pub enum EngagementError {
     CountingRuleNeedsText,
     #[error("timeout settings are out of range: fails 1 to 50, minutes 1 to 43200")]
     CountingTimeout,
-    #[error("top must be a whole number from 1 to 25")]
-    CountingTopN,
-    #[error("position roles need Zayden Pro")]
-    CountingPositionPro,
-    #[error("a channel can have at most 5 position roles")]
-    CountingPositionFull,
-    #[error("that role is no longer set")]
-    CountingRoleMissing,
     #[error("liveboards need Zayden Pro")]
     CountingLiveboardPro,
     #[error("Zayden can't post in that channel")]
@@ -183,24 +176,11 @@ pub enum EngagementError {
     CountingRoleTooHigh,
     #[error("reveal time must be between 10 seconds and 1 week")]
     InvalidRevealSecs,
-    #[error("a server can have at most 10 trivia tiers")]
-    TooManyTiers,
-    #[error("that role is already used by another tier")]
-    TierRoleTaken,
-    #[error(
-        "that role can't be used for trivia: pick a role that isn't managed by \
-         an integration and has no moderator permissions"
-    )]
-    TriviaUnsafeRole,
-    #[error(
-        "each trivia role must be different: tiers, weekly and monthly can't share a role"
-    )]
-    TriviaRoleOverlap,
-    #[error("you need the Manage Roles permission to set trivia roles")]
-    TriviaNeedManageRoles,
-    #[error("You need Manage Roles to set up reaction roles.")]
+    #[error("You need the Manage Roles permission to set up roles.")]
     RoleNeedManageRoles,
-    #[error("This role has elevated permissions and can't be self-assigned.")]
+    #[error(
+        "This role has elevated permissions or belongs to an integration, so Zayden can't hand it out."
+    )]
     RoleUnsafe,
     #[error("This role is above the bot's highest role.")]
     RoleAboveBot,
@@ -212,6 +192,37 @@ pub enum EngagementError {
     BlockedChannelsFull,
     #[error("That channel isn't excluded.")]
     BlockedChannelMissing,
+    #[error("{0}")]
+    RoleRefused(RoleRefusal),
+    #[error("pick what members have to reach")]
+    RewardStat,
+    #[error("the goal must be a whole number of 1 or more")]
+    RewardThreshold,
+    #[error("pick a board")]
+    RewardBoard,
+    #[error("that board can't be shown that way; pick another scope")]
+    RewardShape,
+    #[error("only counting boards can be limited to one channel")]
+    RewardChannelBoard,
+    #[error("places must be a whole number from 1 to 25")]
+    RewardPlaces,
+    #[error("pick a role, an announcement channel, or both")]
+    RewardNothing,
+    #[error(
+        "nobody wins an all-time board, so pick a role and no announcement channel"
+    )]
+    RewardAllTime,
+    #[error("rewards on counting boards need Zayden Pro")]
+    RewardPro,
+    #[error("that is already set up")]
+    RewardExists,
+    #[error("a server can have at most {0} of these; remove one first")]
+    RewardFull(i64),
+    #[error("that no longer exists")]
+    RewardMissing,
+    /// Carries the form field that named the channel.
+    #[error("pick a text or announcement channel in this server")]
+    RewardTextChannel(&'static str),
 }
 
 impl EngagementError {
@@ -283,26 +294,31 @@ impl EngagementError {
             | Self::CountingRuleNeedsRole
             | Self::CountingRuleNeedsText
             | Self::CountingTimeout
-            | Self::CountingTopN
-            | Self::CountingPositionPro
-            | Self::CountingPositionFull
-            | Self::CountingRoleMissing
             | Self::CountingLiveboardPro
             | Self::CountingLiveboardAccess
             | Self::CountingRoleTooHigh
             | Self::InvalidRevealSecs
-            | Self::TooManyTiers
-            | Self::TierRoleTaken
-            | Self::TriviaUnsafeRole
-            | Self::TriviaRoleOverlap
-            | Self::TriviaNeedManageRoles
             | Self::RoleNeedManageRoles
             | Self::RoleUnsafe
             | Self::RoleAboveBot
             | Self::RoleAboveMember
             | Self::BlockedChannelListed
             | Self::BlockedChannelsFull
-            | Self::BlockedChannelMissing => false,
+            | Self::BlockedChannelMissing
+            | Self::RoleRefused(_)
+            | Self::RewardStat
+            | Self::RewardThreshold
+            | Self::RewardBoard
+            | Self::RewardShape
+            | Self::RewardChannelBoard
+            | Self::RewardPlaces
+            | Self::RewardNothing
+            | Self::RewardAllTime
+            | Self::RewardPro
+            | Self::RewardExists
+            | Self::RewardFull(_)
+            | Self::RewardMissing
+            | Self::RewardTextChannel(_) => false,
         }
     }
 

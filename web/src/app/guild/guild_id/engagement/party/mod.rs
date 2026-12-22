@@ -17,12 +17,13 @@ use zayden_app::applications::Slot;
 
 use self::deck::deck_section;
 use self::settings::{kinds_section, qotd_section};
-use self::trivia::{tiers_section, trivia_settings_section};
+use self::trivia::trivia_settings_section;
 use super::PARTY_TITLE;
 use super::action::{FormAction, not_saved, page_href, path_segment};
 use super::fields::{load_error, load_problem};
 use super::header::page_header;
 use super::leaderboards::board_link;
+use super::rewards::rewards_hint;
 use super::state::{Done, PageState, rerender, settle};
 use crate::app::guild::guild_id::guild_id;
 use crate::components::empty_state::empty_state;
@@ -50,15 +51,7 @@ use crate::engagement::party::{
     set_prompt_hidden,
     slot_rating,
 };
-use crate::engagement::trivia::{
-    TierForm,
-    TierRefForm,
-    TriviaForm,
-    add_tier,
-    load_trivia_page,
-    remove_tier,
-    save_trivia,
-};
+use crate::engagement::trivia::{TriviaForm, load_trivia_page, save_trivia};
 use crate::guild::seat::overview_href;
 
 path_param!(action);
@@ -76,8 +69,6 @@ const KINDS_FORM: &str = "party-kinds";
 const QOTD_FORM: &str = "party-qotd";
 const QOTD_OFF_FORM: &str = "party-qotd-off";
 const TRIVIA_FORM: &str = "party-trivia";
-const TIER_FORM: &str = "party-tier";
-const TIER_ROW_FORM: &str = "party-tier-row";
 const ADD_FORM: &str = "party-add";
 const EDIT_FORM: &str = "party-edit";
 const ROW_FORM: &str = "party-row";
@@ -88,8 +79,6 @@ enum PartyAction {
     Qotd,
     QotdOff,
     Trivia,
-    AddTier,
-    RemoveTier,
     Add,
     Edit,
     Replace,
@@ -105,8 +94,6 @@ impl FormAction for PartyAction {
         Self::Qotd,
         Self::QotdOff,
         Self::Trivia,
-        Self::AddTier,
-        Self::RemoveTier,
         Self::Add,
         Self::Edit,
         Self::Replace,
@@ -122,8 +109,6 @@ impl FormAction for PartyAction {
             Self::Qotd => "save-qotd",
             Self::QotdOff => "qotd-off",
             Self::Trivia => "save-trivia",
-            Self::AddTier => "add-tier",
-            Self::RemoveTier => "remove-tier",
             Self::Add => "add-prompt",
             Self::Edit => "edit-prompt",
             Self::Replace => "replace-prompt",
@@ -142,8 +127,6 @@ impl PartyAction {
             Self::Qotd => QOTD_FORM,
             Self::QotdOff => QOTD_OFF_FORM,
             Self::Trivia => TRIVIA_FORM,
-            Self::AddTier => TIER_FORM,
-            Self::RemoveTier => TIER_ROW_FORM,
             Self::Add => ADD_FORM,
             Self::Edit | Self::Replace => EDIT_FORM,
             Self::Hide | Self::Unhide | Self::Deactivate | Self::Reactivate => {
@@ -156,7 +139,7 @@ impl PartyAction {
         match self {
             Self::Kinds => KINDS,
             Self::Qotd | Self::QotdOff => QOTD,
-            Self::Trivia | Self::AddTier | Self::RemoveTier => TRIVIA,
+            Self::Trivia => TRIVIA,
             Self::Add
             | Self::Edit
             | Self::Replace
@@ -173,8 +156,6 @@ impl PartyAction {
             Self::Qotd => "Question of the day saved.",
             Self::QotdOff => "Question of the day turned off.",
             Self::Trivia => "Trivia settings saved.",
-            Self::AddTier => "Tier saved.",
-            Self::RemoveTier => "Tier removed.",
             Self::Add => {
                 "Prompt added. It's live in this server and queued for review."
             },
@@ -308,16 +289,6 @@ async fn save(
             let form = TriviaForm::from_pairs(pairs)?;
             form.ensure_path_guild(guild_id)?;
             save_trivia(cx, &form).await
-        },
-        PartyAction::AddTier => {
-            let form = TierForm::from_pairs(pairs)?;
-            form.ensure_path_guild(guild_id)?;
-            add_tier(cx, &form).await
-        },
-        PartyAction::RemoveTier => {
-            let form = TierRefForm::from_pairs(pairs)?;
-            form.ensure_path_guild(guild_id)?;
-            remove_tier(cx, &form).await
         },
         PartyAction::Add => {
             let form = PromptForm::from_pairs(pairs)?;
@@ -473,12 +444,7 @@ async fn party_body(
                         trivia: &trivia,
                         state: state
                     )
-                    tiers_section(
-                        guild_id: guild_id,
-                        current: current,
-                        trivia: &trivia,
-                        state: state
-                    )
+                    rewards_hint(guild_id: guild_id, bot: current.slot)
                     board_link(
                         guild_id: guild_id,
                         board: BOARD,

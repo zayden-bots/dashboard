@@ -4,6 +4,7 @@ use topcoat::context::Cx;
 use topcoat::metadata::Metadata;
 use topcoat::router::content::Form;
 use topcoat::router::page;
+use topcoat::runtime::{PrefetchMode, link_attrs};
 use topcoat::view::{View, ViewExt, component, view};
 use zayden_app::delivery::DeliveryKind;
 
@@ -41,6 +42,7 @@ use crate::guild::deadlock::{
 };
 use crate::guild::delivery::{DeliveryView, delivery_view, take_delivery_choice};
 use crate::guild::dto::DeadlockSection;
+use crate::nav::path_segment;
 
 const PAGE: Page = Page::Deadlock;
 const FORM: &str = "deadlock-settings";
@@ -251,6 +253,7 @@ pub(super) async fn tab(
     )
     .await;
     let page = PAGE.href(guild_id);
+    let rewards = format!("/guild/{}/rewards", path_segment(guild_id));
     let sent = state.sent(FORM);
     let summaries_sent = state.sent(SUMMARIES_FORM);
     let squad_sent = state.sent(SQUAD_FORM);
@@ -387,16 +390,13 @@ pub(super) async fn tab(
                 if let Some(delivery) = &squad_delivery {
                     delivery_fields(form: SQUAD_FORM, view: delivery)
                 }
-                toggle_row(
-                    form: SQUAD_FORM,
-                    name: "squad_leaderboard",
-                    label: "Post a weekly leaderboard (Sundays)",
-                    value: squad_sent.flag(
-                        "squad_leaderboard",
-                        settings.squad_leaderboard,
-                    ),
-                    error: squad_sent.error("squad_leaderboard")
-                )
+                <p class="field-hint">
+                    "A squad leaderboard that stays up to date can be posted from the "
+                    <a (link_attrs(cx, rewards.as_str(), PrefetchMode::Intent))>
+                        "Rewards"
+                    </a>
+                    " page."
+                </p>
             </fieldset>
             save_bar(notice: state.notice_for(SQUAD_FORM))
         </form>

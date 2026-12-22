@@ -1156,18 +1156,17 @@ async fn deadlock_keeps_a_message_and_ping_roles(
     let squad = format!("{page}/squad");
     app.redirected(
         &squad,
-        "guild=7&squad_channel_id=101&squad_leaderboard=true",
+        "guild=7&squad_channel_id=101",
         "/guild/7/deadlock#deadlock-squad",
     )
     .await
     .unwrap();
     let row = squad_channel::select(db, 7).await.unwrap().unwrap();
     assert_eq!(row.channel_id, 101);
-    assert!(row.leaderboard);
 
     app.redirected(
         &squad,
-        "guild=7&squad_channel_id=&squad_leaderboard=true",
+        "guild=7&squad_channel_id=",
         "/guild/7/deadlock#deadlock-squad",
     )
     .await

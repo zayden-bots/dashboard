@@ -1,13 +1,7 @@
 use counting::automation::{Action, Trigger};
 use counting::settings::TimeoutRole;
 use web::engagement::EngagementError;
-use web::engagement::counting::{
-    ceiling,
-    parse_goal,
-    parse_rule,
-    parse_timeout,
-    parse_top_n,
-};
+use web::engagement::counting::{parse_goal, parse_rule, parse_timeout};
 
 #[test]
 fn a_goal_is_empty_or_a_positive_whole_number() {
@@ -71,15 +65,6 @@ fn rules_refuse_what_they_cannot_run() {
 }
 
 #[test]
-fn top_counts_are_one_to_twenty_five() {
-    assert_eq!(parse_top_n("1"), Ok(1));
-    assert_eq!(parse_top_n(" 25 "), Ok(25));
-    for bad in ["0", "26", "", "x"] {
-        assert_eq!(parse_top_n(bad), Err(EngagementError::CountingTopN));
-    }
-}
-
-#[test]
 fn timeouts_use_defaults_and_convert_minutes_to_seconds() {
     assert_eq!(
         parse_timeout("", "", "", 9),
@@ -103,15 +88,6 @@ fn timeouts_use_defaults_and_convert_minutes_to_seconds() {
             Err(EngagementError::CountingTimeout)
         );
     }
-}
-
-#[test]
-fn a_ceiling_is_the_highest_held_position_and_fails_closed() {
-    let roles = [(1, 5), (2, 9), (3, 70_000)];
-    assert_eq!(ceiling(&[1, 2], &roles), 9);
-    assert_eq!(ceiling(&[], &roles), 0);
-    assert_eq!(ceiling(&[7], &roles), 0);
-    assert_eq!(ceiling(&[3, 1], &roles), 5);
 }
 
 #[test]

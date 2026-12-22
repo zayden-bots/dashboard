@@ -10,6 +10,7 @@ mod leaderboards;
 mod levels;
 mod party;
 mod reaction_roles;
+mod rewards;
 mod state;
 
 segment!(kind: Group);
@@ -22,6 +23,7 @@ pub const PARTY_TITLE: &str = "Party games - Zayden Dashboard";
 pub const ARCADE_TITLE: &str = "Arcade - Zayden Dashboard";
 pub const COUNTING_TITLE: &str = "Counting - Zayden Dashboard";
 pub const DISCOVER_TITLE: &str = "Discover - Zayden Dashboard";
+pub const REWARDS_TITLE: &str = "Rewards - Zayden Dashboard";
 
 #[must_use]
 pub fn reaction_role_actions() -> Vec<&'static str> {
@@ -51,4 +53,9 @@ pub fn counting_actions() -> Vec<&'static str> {
 #[must_use]
 pub fn discover_actions() -> Vec<&'static str> {
     discover::action_names()
+}
+
+#[must_use]
+pub fn reward_actions() -> Vec<&'static str> {
+    rewards::action_names()
 }

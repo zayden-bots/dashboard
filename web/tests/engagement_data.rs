@@ -1089,7 +1089,6 @@ async fn every_board_answers_in_every_scope_and_period_it_offers(pool: PgPool) {
             "gambling.eggplants",
             "gambling.lottotickets",
             "gambling.higherlower",
-            "gambling.weekly_higherlower",
         ]),
         ("counting", vec!["counting.users", "counting.high", "counting.total"]),
         ("arcade", vec!["arcade.pie", "arcade.hangman", "arcade.scramble"]),
@@ -1684,14 +1683,17 @@ async fn adding_a_mapping_refuses_roles_the_member_may_not_hand_out(pool: PgPool
 
     assert_eq!(
         add("11", "30").await,
-        shown("You need Manage Roles to set up reaction roles.")
+        shown("You need the Manage Roles permission to set up roles.")
     );
 
     app.hierarchy(7, &[32], &[32]);
     for role in ["33", "34"] {
         assert_eq!(
             add("7", role).await,
-            shown("This role has elevated permissions and can't be self-assigned.")
+            shown(
+                "This role has elevated permissions or belongs to an integration, \
+                 so Zayden can't hand it out."
+            )
         );
     }
 

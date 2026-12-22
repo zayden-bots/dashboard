@@ -91,6 +91,7 @@ fn the_module_list_keeps_its_labels_links_and_order() {
         ("Greetings", "/guild/7/greetings", Some("greetings")),
         ("Levels", "/guild/7/levels", None),
         ("Leaderboards", "/guild/7/leaderboards", None),
+        ("Rewards", "/guild/7/rewards", None),
         ("Reaction roles", "/guild/7/reaction-roles", None),
         ("Family", "/guild/7/family", Some("family")),
         ("Support", "/guild/7/support", Some("ticket")),
@@ -135,6 +136,7 @@ fn the_groups_hold_every_entry_after_server_settings_in_order() {
             "Greetings",
             "Levels",
             "Leaderboards",
+            "Rewards",
             "Reaction roles",
             "Family"
         ]),
@@ -168,6 +170,7 @@ fn every_entry_keeps_its_lead() {
         ("Greetings", ""),
         ("Levels", ""),
         ("Leaderboards", ""),
+        ("Rewards", ""),
         ("Reaction roles", ""),
         ("Family", "Limits for the family and relationship commands."),
         (

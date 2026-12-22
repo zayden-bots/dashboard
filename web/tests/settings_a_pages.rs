@@ -1006,6 +1006,73 @@ async fn saves_redirect_with_the_result_in_the_save_bar(
 }
 
 #[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn only_a_newly_picked_verified_role_has_to_be_assignable(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    let settings = &app.app.settings;
+    let admins = role_json(202, "Admins", 3)
+        .replace(r#""permissions":"0""#, r#""permissions":"8""#);
+    app.discord.reply(
+        "GET",
+        "/guilds/9/roles",
+        200,
+        &list(&[role_json(9, "@everyone", 0), admins]),
+    );
+    let body = |guild: u64, role: u64| {
+        format!(
+            "guild={guild}&rules_channel_id=&general_channel_id=&spoiler_channel_id=&artist_role_id=&sleep_role_id=&verified_role_id={role}"
+        )
+    };
+
+    let html = app
+        .submit("/guild/9/settings", &body(9, 202), StatusCode::UNPROCESSABLE_ENTITY)
+        .await
+        .unwrap();
+    let reason = field_error(&html, "server-settings-verified-role-id");
+    assert!(
+        reason.is_some_and(|r| r.starts_with("This role has elevated permissions")),
+        "{html}"
+    );
+    assert_eq!(settings.roles.get(9).await.unwrap().verified_role_id, None);
+    assert_eq!(selected(&html, "server-settings-verified-role-id"), Some("202"));
+
+    // The member of guild 7 manages the server but not its roles.
+    let html = app
+        .submit("/guild/7/settings", &body(7, 201), StatusCode::UNPROCESSABLE_ENTITY)
+        .await
+        .unwrap();
+    assert_eq!(
+        field_error(&html, "server-settings-verified-role-id"),
+        Some("You need the Manage Roles permission to set up roles.")
+    );
+    assert_eq!(settings.roles.get(7).await.unwrap().verified_role_id, None);
+
+    for (guild, role) in [(9, 202), (7, 201)] {
+        settings
+            .roles
+            .update(guild, |p| p.verified_role_id = Some(role))
+            .await
+            .unwrap();
+        let id = guild.cast_unsigned();
+        app.redirected(
+            &format!("/guild/{guild}/settings"),
+            &body(id, role.cast_unsigned()),
+            &format!("/guild/{guild}/settings#server-settings"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            settings.roles.get(guild).await.unwrap().verified_role_id,
+            Some(role)
+        );
+    }
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
 async fn failures_re_render_with_the_reason_at_the_form_and_the_field(
     options: PgPoolOptions,
     connect: PgConnectOptions,

@@ -155,7 +155,9 @@ greetings = { git = "https://github.com/zayden-bots/modules" }
 honeypot = { git = "https://github.com/zayden-bots/modules" }
 hosting = { git = "https://github.com/zayden-bots/modules" }
 jellyfin = { git = "https://github.com/zayden-bots/modules" }
+leaderboard = { git = "https://github.com/zayden-bots/modules" }
 levels = { git = "https://github.com/zayden-bots/modules" }
+milestones = { git = "https://github.com/zayden-bots/modules" }
 party = { git = "https://github.com/zayden-bots/modules" }
 patreon = { git = "https://github.com/zayden-bots/modules" }
 reaction-roles = { git = "https://github.com/zayden-bots/modules" }

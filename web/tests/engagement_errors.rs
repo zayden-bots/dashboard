@@ -38,6 +38,53 @@ fn every_message_matches_what_the_dashboard_shows() {
         ),
         (EngagementError::ImageNotFound, "that image is not in this server's list"),
         (
+            EngagementError::RoleNeedManageRoles,
+            "You need the Manage Roles permission to set up roles.",
+        ),
+        (
+            EngagementError::RoleUnsafe,
+            "This role has elevated permissions or belongs to an integration, \
+             so Zayden can't hand it out.",
+        ),
+        (EngagementError::RewardStat, "pick what members have to reach"),
+        (
+            EngagementError::RewardThreshold,
+            "the goal must be a whole number of 1 or more",
+        ),
+        (EngagementError::RewardBoard, "pick a board"),
+        (
+            EngagementError::RewardShape,
+            "that board can't be shown that way; pick another scope",
+        ),
+        (
+            EngagementError::RewardChannelBoard,
+            "only counting boards can be limited to one channel",
+        ),
+        (
+            EngagementError::RewardPlaces,
+            "places must be a whole number from 1 to 25",
+        ),
+        (
+            EngagementError::RewardNothing,
+            "pick a role, an announcement channel, or both",
+        ),
+        (
+            EngagementError::RewardAllTime,
+            "nobody wins an all-time board, so pick a role and no announcement \
+             channel",
+        ),
+        (EngagementError::RewardPro, "rewards on counting boards need Zayden Pro"),
+        (EngagementError::RewardExists, "that is already set up"),
+        (
+            EngagementError::RewardFull(3),
+            "a server can have at most 3 of these; remove one first",
+        ),
+        (EngagementError::RewardMissing, "that no longer exists"),
+        (
+            EngagementError::RewardTextChannel("target_channel_id"),
+            "pick a text or announcement channel in this server",
+        ),
+        (
             EngagementError::CooldownBelowFloor {
                 tier: "Free",
                 label: "per-member",
@@ -98,13 +145,6 @@ fn counting_automation_errors_read_as_the_dashboard_shows_them() {
             EngagementError::CountingTimeout,
             "timeout settings are out of range: fails 1 to 50, minutes 1 to 43200",
         ),
-        (EngagementError::CountingTopN, "top must be a whole number from 1 to 25"),
-        (EngagementError::CountingPositionPro, "position roles need Zayden Pro"),
-        (
-            EngagementError::CountingPositionFull,
-            "a channel can have at most 5 position roles",
-        ),
-        (EngagementError::CountingRoleMissing, "that role is no longer set"),
         (EngagementError::CountingLiveboardPro, "liveboards need Zayden Pro"),
         (
             EngagementError::CountingLiveboardAccess,

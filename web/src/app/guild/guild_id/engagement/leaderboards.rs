@@ -329,12 +329,11 @@ async fn board_table(
 
 #[component]
 async fn board_row(cx: &Cx, board: &BoardDef, row: &BoardRow) -> Result<impl View> {
-    let value = format!(
-        "{}{}{}",
-        board.prefix,
-        row.value.format(),
-        if row.live { " (live)" } else { "" }
-    );
+    let shown = row
+        .text
+        .clone()
+        .unwrap_or_else(|| format!("{}{}", board.prefix, row.value.format()));
+    let value = format!("{shown}{}", if row.live { " (live)" } else { "" });
 
     Ok(view! {
         data_row(

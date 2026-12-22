@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO podium_results\n                 (rule, period_start, place, guild_id, slot, board, period, user_id, value)\n             VALUES ($1, '2026-11-01', $2, 12, 'zayden', 'counting.users', 'month', $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int2",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "58cbed2cc6b88a39e0cb3b3ae9371bd8e9c5780b9d3881f662819eb30b07dfd2"
+}

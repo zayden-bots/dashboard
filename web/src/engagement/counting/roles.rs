@@ -8,6 +8,7 @@ use crate::engagement::form::form_args;
 use crate::engagement::games::{parse_channel, zayden_guild};
 use crate::engagement::parse::parse_snowflake;
 use crate::engagement::roles as shared;
+use crate::guild::seat::ZAYDEN_ONLY;
 
 form_args! {
     UniqueRolesForm { guild, channel_id, last_counter_role_id, ruiner_role_id }
@@ -27,20 +28,22 @@ pub(super) async fn check_role(
     guild_id: i64,
     role: u64,
 ) -> Result<(), EngagementError> {
-    shared::check_role(cx, guild, guild_id, role).await.map_err(|error| {
-        if matches!(error, EngagementError::RoleNeedManageRoles) {
-            EngagementError::CountingNeedManageRoles
-        } else if matches!(error, EngagementError::RoleUnsafe) {
-            EngagementError::CountingUnsafeRole
-        } else if matches!(
-            error,
-            EngagementError::RoleAboveBot | EngagementError::RoleAboveMember
-        ) {
-            EngagementError::CountingRoleTooHigh
-        } else {
-            error
-        }
-    })
+    shared::check_role(cx, guild, guild_id, ZAYDEN_ONLY, role).await.map_err(
+        |error| {
+            if matches!(error, EngagementError::RoleNeedManageRoles) {
+                EngagementError::CountingNeedManageRoles
+            } else if matches!(error, EngagementError::RoleUnsafe) {
+                EngagementError::CountingUnsafeRole
+            } else if matches!(
+                error,
+                EngagementError::RoleAboveBot | EngagementError::RoleAboveMember
+            ) {
+                EngagementError::CountingRoleTooHigh
+            } else {
+                error
+            }
+        },
+    )
 }
 
 fn optional_role(raw: &str) -> Result<Option<u64>, EngagementError> {

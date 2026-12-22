@@ -764,12 +764,12 @@ async fn the_deadlock_squad_form_binds_its_own_table(
     both_bots(&pool).await.unwrap();
     PatchAnnounceRow::upsert(&pool, 7, 101, None, false).await.unwrap();
     summary_channel::upsert(&pool, 7, 101).await.unwrap();
-    squad_channel::upsert(&pool, 7, 101, false).await.unwrap();
+    squad_channel::upsert(&pool, 7, 101).await.unwrap();
     let app = harness(&pool).await.unwrap();
 
     app.saved(
         "/guild/7/deadlock/squad",
-        "guild=7&squad_channel_id=101&squad_leaderboard=&delivery_application_id=3",
+        "guild=7&squad_channel_id=101&delivery_application_id=3",
     )
     .await
     .unwrap();

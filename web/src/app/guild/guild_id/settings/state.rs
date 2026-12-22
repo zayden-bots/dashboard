@@ -108,6 +108,7 @@ fn field_of(error: &GuildError) -> Option<String> {
         | GuildError::LinkCredentials
         | GuildError::LinkTooLong => "link",
         GuildError::NoCategory => "temp_voice_category",
+        GuildError::VerifiedRole(_) => "verified_role_id",
         GuildError::MaxPartners => "max_partners",
         GuildError::Auth(_)
         | GuildError::Server(_)

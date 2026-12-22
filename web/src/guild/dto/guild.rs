@@ -95,7 +95,6 @@ pub struct DeadlockSection {
     pub include_news: bool,
     pub summary_channel_id: Option<String>,
     pub squad_channel_id: Option<String>,
-    pub squad_leaderboard: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

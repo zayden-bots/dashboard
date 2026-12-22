@@ -1,28 +1,36 @@
 use std::sync::{Arc, LazyLock};
 
-use ::levels::LevelsBoards;
-use ::party::PartyBoards;
-use arcade::ArcadeBoards;
+use ::deadlock::board as deadlock_boards;
+use ::levels::{LevelsBoards, LevelsStats};
+use ::party::{PARTY_BOARDS, PARTY_STATS};
+use arcade::{ARCADE_BOARDS, ARCADE_STATS};
 use contracts::{
     BoardDef,
+    BoardGroup,
+    BoardPeriod,
     BoardProvider,
     BoardQuery,
     Entry,
+    PeriodClose,
     Place,
     ScopeKind,
+    StatInfo,
+    StatSource,
     Subject,
 };
 use counting::CountingBoards;
 use counting::state::CountingState;
+use counting::stats::CountingStats;
 use futures_util::future::join_all;
-use gambling::GamblingBoards;
-use jellyfin::JellyfinBoards;
+use gambling::{GamblingBoards, LottoDraw, WeeklyGems};
+use jellyfin::{JELLYFIN_BOARDS, JELLYFIN_STATS};
 use topcoat::context::Cx;
 use twilight_http::Client;
 use twilight_model::id::Id;
 use twilight_model::user::User;
 use zayden_app::applications::Slot;
 use zayden_app::modules::ModuleStates;
+use zayden_app::state::AppState as ZaydenAppState;
 use zayden_core::paginate::PAGE_SIZE;
 
 use super::board_view::BoardView;
@@ -44,32 +52,148 @@ use crate::state::{DiscordState, MemberCard, WebState};
 struct BoardSource {
     module: &'static str,
     slots: &'static [Slot],
-    provider: Arc<dyn BoardProvider>,
+    group: &'static BoardGroup,
+    boards: &'static [BoardDef],
+    stats: &'static [StatInfo],
+    /// `None` when the dashboard can't run the module's queries.
+    provider: Option<Arc<dyn BoardProvider>>,
+}
+
+impl BoardSource {
+    fn served(
+        module: &'static str,
+        slots: &'static [Slot],
+        provider: Arc<dyn BoardProvider>,
+        stats: &'static [StatInfo],
+    ) -> Self {
+        Self {
+            module,
+            slots,
+            group: provider.group(),
+            boards: provider.boards(),
+            stats,
+            provider: Some(provider),
+        }
+    }
 }
 
 static CATALOG: LazyLock<Vec<BoardSource>> = LazyLock::new(|| {
-    let zayden = |module, provider: Arc<dyn BoardProvider>| BoardSource {
-        module,
-        slots: &[ZAYDEN_ONLY],
-        provider,
-    };
+    const ZAYDEN: &[Slot] = &[ZAYDEN_ONLY];
+    let counting = CountingBoards::new(Arc::new(CountingState::new()));
 
     vec![
-        zayden("levels", Arc::new(LevelsBoards)),
-        zayden("gambling", Arc::new(GamblingBoards)),
-        zayden(
-            "counting",
-            Arc::new(CountingBoards::new(Arc::new(CountingState::new()))),
+        BoardSource::served(
+            "levels",
+            ZAYDEN,
+            Arc::new(LevelsBoards),
+            LevelsStats.stats(),
         ),
-        zayden("arcade", Arc::new(ArcadeBoards)),
+        BoardSource::served("gambling", ZAYDEN, Arc::new(GamblingBoards), &[]),
+        BoardSource::served(
+            "counting",
+            ZAYDEN,
+            Arc::new(counting),
+            CountingStats.stats(),
+        ),
+        BoardSource::served(
+            "arcade",
+            ZAYDEN,
+            Arc::new(ARCADE_BOARDS),
+            ARCADE_STATS.stats(),
+        ),
+        BoardSource::served(
+            "party",
+            &Slot::ALL,
+            Arc::new(PARTY_BOARDS),
+            PARTY_STATS.stats(),
+        ),
+        BoardSource::served(
+            "jellyfin",
+            ZAYDEN,
+            Arc::new(JELLYFIN_BOARDS),
+            JELLYFIN_STATS.stats(),
+        ),
         BoardSource {
-            module: "party",
-            slots: &Slot::ALL,
-            provider: Arc::new(PartyBoards),
+            module: "deadlock",
+            slots: ZAYDEN,
+            group: &deadlock_boards::GROUP,
+            boards: &deadlock_boards::BOARDS,
+            stats: &[],
+            provider: None,
         },
-        zayden("jellyfin", Arc::new(JellyfinBoards)),
     ]
 });
+
+/// What a server can reward with the bot's modules that are on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RewardCatalog {
+    /// Each board with the name of its group.
+    pub boards: Vec<(&'static str, &'static BoardDef)>,
+    pub stats: Vec<StatInfo>,
+}
+
+/// A payout that a server can hear about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Payout {
+    pub label: &'static str,
+    /// The `PeriodClose::key`.
+    pub key: &'static str,
+    pub period: BoardPeriod,
+}
+
+static PAYOUTS: LazyLock<[Payout; 2]> = LazyLock::new(|| {
+    let payout = |label, close: &dyn PeriodClose| Payout {
+        label,
+        key: close.key(),
+        period: close.period(),
+    };
+
+    [payout("Weekly Higher or Lower", &WeeklyGems), payout("Lottery", &LottoDraw)]
+});
+
+pub(super) async fn reward_catalog(
+    app: &ZaydenAppState,
+    guild_id: i64,
+    slot: Slot,
+) -> Result<RewardCatalog, EngagementError> {
+    let states = app.modules.states(guild_id, slot).await?;
+    let mut catalog = RewardCatalog { boards: Vec::new(), stats: Vec::new() };
+    for source in sources(&states, slot) {
+        catalog
+            .boards
+            .extend(source.boards.iter().map(|board| (source.group.name, board)));
+        catalog.stats.extend_from_slice(source.stats);
+    }
+
+    Ok(catalog)
+}
+
+pub(super) async fn offered_payouts(
+    app: &ZaydenAppState,
+    guild_id: i64,
+    slot: Slot,
+) -> Result<&'static [Payout], EngagementError> {
+    let states = app.modules.states(guild_id, slot).await?;
+    let offered = sources(&states, slot).any(|source| source.module == "gambling");
+
+    Ok(if offered { PAYOUTS.as_slice() } else { &[] })
+}
+
+/// The board with this key and its group, whether its module is on or not.
+pub(super) fn any_board(key: &str) -> Option<(&'static str, &'static BoardDef)> {
+    CATALOG.iter().find_map(|source| {
+        let board = source.boards.iter().find(|board| board.key == key)?;
+        Some((source.group.name, board))
+    })
+}
+
+pub(super) fn any_stat(key: &str) -> Option<StatInfo> {
+    CATALOG
+        .iter()
+        .flat_map(|source| source.stats)
+        .find(|stat| stat.key == key)
+        .copied()
+}
 
 /// One bot's address on the page, on the board closest to the current one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,6 +235,8 @@ pub struct BoardRow {
     pub avatar: Option<String>,
     pub value: i64,
     pub extra: Vec<i64>,
+    /// Shown instead of the value with its prefix and unit.
+    pub text: Option<String>,
     pub live: bool,
 }
 
@@ -137,7 +263,7 @@ fn sources(
 }
 
 fn boards_of(sources: &[&'static BoardSource]) -> Vec<&'static BoardDef> {
-    sources.iter().flat_map(|source| source.provider.boards()).collect()
+    sources.iter().flat_map(|source| source.boards).collect()
 }
 
 /// Needs guild admin access for every scope, the global one included.
@@ -156,7 +282,9 @@ pub async fn load_boards(
             continue;
         }
         let states = app.modules.states(guild_id, seat.slot).await?;
-        let found: Vec<_> = sources(&states, seat.slot).collect();
+        let found: Vec<_> = sources(&states, seat.slot)
+            .filter(|source| source.provider.is_some())
+            .collect();
         let resolved = view.with_bot(seat.slot).resolve(&boards_of(&found));
         if let Some((view, _)) = resolved {
             bots.push(BotTab { slot: seat.slot, name: seat.name, view });
@@ -178,14 +306,11 @@ pub async fn load_boards(
     };
     let groups = offered
         .iter()
-        .map(|source| GroupTab {
-            name: source.provider.group().name,
-            boards: source.provider.boards(),
-        })
+        .map(|source| GroupTab { name: source.group.name, boards: source.boards })
         .collect();
     let provider = offered
         .iter()
-        .map(|source| &source.provider)
+        .filter_map(|source| source.provider.as_ref())
         .find(|provider| provider.boards().contains(board))
         .ok_or(EngagementError::Invalid("board"))?;
 
@@ -201,6 +326,7 @@ pub async fn load_boards(
             board,
             place,
             period: view.period,
+            start: None,
             page: view.page,
         })
         .await
@@ -277,6 +403,7 @@ async fn name_row(
         avatar,
         value: entry.value,
         extra: entry.extra,
+        text: entry.text,
         live: entry.live,
     }
 }
@@ -334,6 +461,25 @@ async fn member_card(
         },
         None => MemberCard { name: format!("User {user}"), avatar: None },
     }
+}
+
+/// The names of members of this server, in the order asked for.
+pub(super) async fn member_names(
+    cx: &Cx,
+    guild_id: i64,
+    users: &[u64],
+) -> Result<Vec<String>, EngagementError> {
+    if users.is_empty() {
+        return Ok(Vec::new());
+    }
+    let state = web_state(cx)?;
+    let local = (guild_id.cast_unsigned(), guild_client(cx, guild_id).await?);
+    let cards = join_all(
+        users.iter().map(|user| member_card(&state.discord, Some(&local), *user)),
+    )
+    .await;
+
+    Ok(cards.into_iter().map(|card| card.name).collect())
 }
 
 async fn fetch_server(state: &WebState, guild: u64) -> Option<String> {

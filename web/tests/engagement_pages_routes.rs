@@ -21,6 +21,9 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::Duration;
 
+use contracts::BoardProvider;
+use counting::CountingBoards;
+use counting::state::CountingState;
 use http_body_util::BodyExt;
 use secrecy::SecretString;
 use sqlx::PgPool;
@@ -51,6 +54,7 @@ use web::app::guild::guild_id::engagement::{
     LEADERBOARDS_TITLE,
     LEVELS_TITLE,
     REACTION_ROLES_TITLE,
+    REWARDS_TITLE,
 };
 use web::auth::{ChannelInfo, SessionUser};
 use web::components::brand::LOGO;
@@ -62,10 +66,13 @@ use web::state::{
     UserGuildsCache,
     WebState,
 };
-use zayden_app::applications::Slot;
+use zayden_app::applications::{ApplicationStore, NewApplication, Slot};
 use zayden_app::config::BotConfig;
 use zayden_app::entitlement::{EntitlementScope, Tier};
+use zayden_app::guilds::GuildPresence;
 use zayden_app::state::AppState as ZaydenAppState;
+use zayden_app::stats::{self, Bump, StatDef};
+use zayden_app::tasks::ScheduledTasks;
 
 mod canonical;
 mod support;
@@ -1128,33 +1135,17 @@ async fn seed_counts(
     Ok(())
 }
 
-/// `points` correct answers graded now, in revealed rounds.
-async fn seed_trivia(
+/// Adds to a member's scores in guild 7, as the bot's games do.
+async fn seed_stats(
     pool: &PgPool,
     slot: Slot,
     user: i64,
-    points: i32,
+    amounts: &[(StatDef, i64)],
 ) -> TestResult {
-    sqlx::query!(
-        "WITH session AS ( \
-             INSERT INTO party_trivia_sessions \
-                 (guild_id, application_id, channel_id, host_id, reveal_secs, slot) \
-             VALUES (7, 1, 2, 3, 30, $1) RETURNING id \
-         ), rounds AS ( \
-             INSERT INTO party_trivia_rounds \
-                 (session_id, round_no, body, choices, answer, deadline, revealed_at) \
-             SELECT session.id, n, 'q', ARRAY['a', 'b'], 0, now(), now() \
-             FROM session, generate_series(1, $3::int) n RETURNING id \
-         ) \
-         INSERT INTO party_trivia_answers \
-             (round_id, guild_id, slot, user_id, choice, verdict, graded_by, graded_at) \
-         SELECT id, 7, $1, $2, 0, 'correct', 'auto', now() FROM rounds",
-        slot.as_str(),
-        user,
-        points
-    )
-    .execute(pool)
-    .await?;
+    let bumps: Vec<Bump> =
+        amounts.iter().map(|&(stat, amount)| Bump { user, stat, amount }).collect();
+    let mut conn = pool.acquire().await?;
+    stats::bump(&mut conn, slot, Some(7), &bumps).await?;
     Ok(())
 }
 
@@ -1179,21 +1170,20 @@ async fn seed_boards(app: &Harness) -> TestResult {
     )
     .execute(&app.pool)
     .await?;
-    sqlx::query!(
-        "INSERT INTO arcade_scores (slot, guild_id, user_id, game, score, best) \
-         VALUES ('zayden', 7, 1000, 'pie', 4200, 1300)"
-    )
-    .execute(&app.pool)
+    seed_stats(&app.pool, Slot::Zayden, 1000, &[
+        (StatDef::counter("arcade.pie"), 4200),
+        (StatDef::max("arcade.pie.best"), 1300),
+        (StatDef::counter("jellyfin.guess"), 1500),
+        (StatDef::counter("jellyfin.guess.correct"), 12),
+        (StatDef::counter("jellyfin.guess.played"), 20),
+        (StatDef::counter("party.trivia"), 3),
+    ])
     .await?;
-    sqlx::query!(
-        "INSERT INTO jellyfin_game_scores \
-             (slot, guild_id, user_id, game, points, correct, played) \
-         VALUES ('zayden', 7, 1000, 'guess', 1500, 12, 20)"
-    )
-    .execute(&app.pool)
+    seed_stats(&app.pool, Slot::Maria, 1001, &[(
+        StatDef::counter("party.trivia"),
+        2,
+    )])
     .await?;
-    seed_trivia(&app.pool, Slot::Zayden, 1000, 3).await?;
-    seed_trivia(&app.pool, Slot::Maria, 1001, 2).await?;
 
     counting::settings::add_channel(&app.pool, Slot::Zayden, 7, 21, false).await?;
     counting::settings::update_rules(
@@ -1314,10 +1304,6 @@ async fn every_provider_fills_the_same_table(
             ("Eggplant", &at("gambling.eggplants&scope=global")),
             ("Lottery Ticket", &at("gambling.lottotickets&scope=global")),
             ("Higher or Lower", &at("gambling.higherlower&scope=global")),
-            (
-                "Weekly Higher or Lower",
-                &at("gambling.weekly_higherlower&scope=global")
-            ),
         ])),
         "{coins}"
     );
@@ -1379,14 +1365,9 @@ async fn the_bot_tabs_switch_boards_and_a_bot_without_any_says_so(
     let own = app.page("/guild/7/leaderboards").await.unwrap();
     assert!(!own.contains(r#"<nav aria-label="Bot">"#), "{own}");
 
-    zayden_app::guilds::GuildPresence::joined(
-        &pool,
-        7,
-        MARIA_ID.cast_signed(),
-        jiff::Timestamp::now(),
-    )
-    .await
-    .unwrap();
+    GuildPresence::joined(&pool, 7, MARIA_ID.cast_signed(), jiff::Timestamp::now())
+        .await
+        .unwrap();
     let links = [
         ("Zayden", "/guild/7/leaderboards?board=party.trivia"),
         ("Maria", "/guild/7/leaderboards?bot=maria&board=party.trivia"),
@@ -1430,14 +1411,9 @@ async fn the_pages_that_held_a_board_link_to_it(
     let app = harness_with(pool.clone(), Some(MARIA_ID), |base| base).await.unwrap();
     seed_boards(&app).await.unwrap();
     app.mock_free_guild(7);
-    zayden_app::guilds::GuildPresence::joined(
-        &pool,
-        7,
-        MARIA_ID.cast_signed(),
-        jiff::Timestamp::now(),
-    )
-    .await
-    .unwrap();
+    GuildPresence::joined(&pool, 7, MARIA_ID.cast_signed(), jiff::Timestamp::now())
+        .await
+        .unwrap();
 
     for (page, query, label, board) in [
         ("levels", "?board=levels.xp", "See the levels leaderboard", "Levels"),
@@ -3145,7 +3121,7 @@ async fn an_unreachable_database_leaves_each_page_with_its_load_error() {
 
 impl Harness {
     async fn seat_zayden(&self, guild: i64) -> TestResult {
-        zayden_app::guilds::GuildPresence::joined(
+        GuildPresence::joined(
             &self.pool,
             guild,
             APP_ID.cast_signed(),
@@ -4016,7 +3992,8 @@ async fn the_counting_page_lists_channel_settings_and_math_help(
         "Math input",
         "Save cap",
         "Automations",
-        "Position roles",
+        "Roles for top players and for reaching a score are on the",
+        r#"href="/guild/7/rewards""#,
         "Liveboard",
         "Run history",
         "No finished runs yet.",
@@ -4291,60 +4268,6 @@ async fn removing_an_automation_of_another_guild_deletes_nothing(
 }
 
 #[sqlx::test(migrator = "schema::MIGRATOR")]
-async fn position_roles_need_pro_and_schedule_a_sync(
-    options: PgPoolOptions,
-    connect: PgConnectOptions,
-) {
-    let pool = test_pool(options, connect).await.unwrap();
-    let app = harness(pool.clone(), |base| base).await.unwrap();
-    app.counting_guild(7, false).await.unwrap();
-    app.counting_guild(12, true).await.unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
-        .await
-        .unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 12, 121, true)
-        .await
-        .unwrap();
-    app.mock_hierarchy(12, &["31"], &["31"]);
-
-    let free = app
-        .post_admin("/guild/7/counting/add-position-role", &[
-            ("guild", "7"),
-            ("channel_id", "21"),
-            ("role_id", "30"),
-            ("top_n", "3"),
-        ])
-        .await
-        .unwrap();
-    assert_eq!(free.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(free.html.contains("position roles need Zayden Pro"), "{}", free.html);
-
-    let pro = app
-        .post_admin("/guild/12/counting/add-position-role", &[
-            ("guild", "12"),
-            ("channel_id", "121"),
-            ("role_id", "30"),
-            ("top_n", "3"),
-        ])
-        .await
-        .unwrap();
-    assert_eq!(pro.status, StatusCode::SEE_OTHER, "{}", pro.html);
-    let roles = counting::automation_store::list_position_roles(&pool, 12, 121)
-        .await
-        .unwrap();
-    assert_eq!((roles[0].role_id, roles[0].top_n), (30, 3));
-    let due =
-        zayden_app::tasks::ScheduledTasks::next_due(&pool, APP_ID.cast_signed(), &[
-            counting::tasks::SYNC,
-        ])
-        .await
-        .unwrap();
-    assert!(due.is_some());
-
-    app.pool.close().await;
-}
-
-#[sqlx::test(migrator = "schema::MIGRATOR")]
 async fn liveboards_need_pro_and_a_channel_of_this_guild(
     options: PgPoolOptions,
     connect: PgConnectOptions,
@@ -4523,6 +4446,782 @@ async fn the_counting_goal_must_be_ahead_and_can_be_cleared(
         app.post_admin("/guild/7/counting/save-goal", &goal("")).await.unwrap();
     assert_eq!(cleared.status, StatusCode::SEE_OTHER, "{}", cleared.html);
     assert_eq!(stored().await, None);
+
+    app.pool.close().await;
+}
+
+const REWARDS: &str = "/guild/12/rewards";
+const ZAYDEN_BOT: i64 = 900;
+const MARIA_BOT: i64 = 901;
+
+fn member_route(action: &str) -> String {
+    format!("{REWARDS}/{action}")
+}
+
+fn rewards_load_error() -> String {
+    load_error("Couldn't load rewards", FORBIDDEN)
+}
+
+const fn milestone_fields<'a>(
+    guild: &'a str,
+    bot: &'a str,
+    stat: &'a str,
+    threshold: &'a str,
+    role: &'a str,
+) -> [(&'a str, &'a str); 6] {
+    [
+        ("guild", guild),
+        ("bot", bot),
+        ("stat", stat),
+        ("threshold", threshold),
+        ("role_id", role),
+        ("sticky", "true"),
+    ]
+}
+
+const fn winner_fields<'a>(
+    guild: &'a str,
+    board: &'a str,
+    channel: &'a str,
+    role: &'a str,
+    announce: &'a str,
+) -> [(&'a str, &'a str); 7] {
+    [
+        ("guild", guild),
+        ("bot", "zayden"),
+        ("board", board),
+        ("channel_id", channel),
+        ("places", "3"),
+        ("role_id", role),
+        ("announce_channel_id", announce),
+    ]
+}
+
+const fn live_fields<'a>(
+    board: &'a str,
+    ranked: &'a str,
+    target: &'a str,
+) -> [(&'a str, &'a str); 6] {
+    [
+        ("guild", "12"),
+        ("bot", "zayden"),
+        ("board", board),
+        ("scope", "server"),
+        ("scope_channel_id", ranked),
+        ("target_channel_id", target),
+    ]
+}
+
+impl Harness {
+    async fn default_bot(
+        &self,
+        application_id: u64,
+        slot: Slot,
+        bot_user_id: i64,
+    ) -> TestResult {
+        ApplicationStore::register_default(&self.pool, &NewApplication {
+            application_id: application_id.cast_signed(),
+            slot,
+            bot_user_id,
+            name: slot.name(),
+            avatar: None,
+        })
+        .await?;
+        Ok(())
+    }
+
+    async fn queued(&self, application_id: u64, kind: &str) -> TestResult<bool> {
+        let due =
+            ScheduledTasks::next_due(&self.pool, application_id.cast_signed(), &[
+                kind,
+            ])
+            .await?;
+        Ok(due.is_some())
+    }
+
+    async fn rules(&self, guild: i64, slot: Slot) -> TestResult<Vec<String>> {
+        Ok(milestones::rules::list(&self.pool, guild, slot)
+            .await?
+            .into_iter()
+            .map(|rule| format!("{}/{}/{}", rule.stat, rule.threshold, rule.role_id))
+            .collect())
+    }
+
+    async fn winner_rules(&self, guild: i64) -> TestResult<Vec<i64>> {
+        Ok(leaderboard::podium::list(&self.pool, guild, Slot::Zayden)
+            .await?
+            .into_iter()
+            .map(|rule| rule.id)
+            .collect())
+    }
+
+    /// The roles of guild 12, with one of each kind that can't be given.
+    fn mock_reward_roles(&self) {
+        self.discord.get(
+            "/guilds/12/roles",
+            &list(&[
+                role_json(12, "@everyone", 0),
+                role_json(30, "Member", 1),
+                role_json(31, "Mod", 2),
+                role_json(32, "Helper", 3),
+                role_with(33, "Admins", false, "8"),
+                role_json(34, "Above", 5),
+                role_json(35, "Top", 6),
+            ]),
+        );
+    }
+
+    /// Adds, then checks the redirect to `section` and returns the page.
+    async fn rewarded(
+        &self,
+        action: &str,
+        fields: &[(&str, &str)],
+        section: &str,
+    ) -> TestResult<Answer> {
+        let reply = self.post_admin(&member_route(action), fields).await?;
+        let wanted = format!("{REWARDS}#{section}");
+        if reply.status != StatusCode::SEE_OTHER
+            || reply.location.as_deref() != Some(wanted.as_str())
+        {
+            return Err(format!(
+                "{action} answered {} {:?}: {}",
+                reply.status, reply.location, reply.html
+            )
+            .into());
+        }
+        self.follow(&reply).await
+    }
+
+    /// Posts something that must be refused with `message`.
+    async fn refused(
+        &self,
+        path: &str,
+        fields: &[(&str, &str)],
+        message: &str,
+    ) -> TestResult<String> {
+        let reply = self.post_admin(path, fields).await?;
+        if reply.status != StatusCode::UNPROCESSABLE_ENTITY
+            || !reply.html.contains(message)
+        {
+            return Err(format!(
+                "{path} answered {}, not {message:?}: {}",
+                reply.status, reply.html
+            )
+            .into());
+        }
+        Ok(reply.html)
+    }
+}
+
+/// Guild 12 with Pro, the bot and the admin above role 31.
+async fn rewards_harness(pool: PgPool) -> TestResult<Harness> {
+    let app = harness(pool, |base| base).await?;
+    app.default_bot(APP_ID, Slot::Zayden, ZAYDEN_BOT).await?;
+    app.counting_guild(12, true).await?;
+    app.mock_reward_roles();
+    app.mock_hierarchy(12, &["32"], &["32"]);
+    Ok(app)
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_rewards_page_adds_and_removes_milestone_roles(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = rewards_harness(pool.clone()).await.unwrap();
+
+    let empty = app.page(REWARDS).await.unwrap();
+    for text in [
+        REWARDS_TITLE,
+        "Give roles for reaching a goal or topping a board, and keep boards posted in a channel.",
+        "No milestone roles yet.",
+        "No winner rewards yet.",
+        "No live boards yet.",
+        r#"id="rewards-milestones""#,
+        r#"id="rewards-winners""#,
+        r#"id="rewards-live""#,
+        r#"id="rewards-results""#,
+        "Members who already reached the goal get the role within a few minutes. Accounts younger than 7 days have to wait.",
+        "Weeks end on Monday at 00:00 UTC, months on the first. The role moves to the new winners. An all-time role follows the board every 10 minutes.",
+        "Zayden keeps one message per board up to date, at most 3 per server. Removing a board also deletes its message.",
+    ] {
+        assert!(empty.contains(text), "{text}: {empty}");
+    }
+    assert!(!empty.contains(r#"<nav aria-label="Bot">"#), "{empty}");
+    assert!(!empty.contains(">@Admins<"), "{empty}");
+
+    let added = app
+        .rewarded(
+            "add-milestone",
+            &milestone_fields("12", "zayden", "counting.counts", "100", "30"),
+            "rewards-milestones",
+        )
+        .await
+        .unwrap();
+    assert_eq!(app.rules(12, Slot::Zayden).await.unwrap(), [
+        "counting.counts/100/30"
+    ]);
+    assert!(
+        app.queued(APP_ID, milestones::tasks::SYNC).await.unwrap(),
+        "no sync queued"
+    );
+    for text in ["Milestone role added.", "100 counts", "@Member", "Keeps it"] {
+        assert!(added.html.contains(text), "{text}: {}", added.html);
+    }
+    assert!(!added.html.contains("Paused"), "{}", added.html);
+
+    app.refused(
+        &member_route("add-milestone"),
+        &milestone_fields("12", "zayden", "counting.counts", "100", "30"),
+        "that is already set up",
+    )
+    .await
+    .unwrap();
+
+    app.app.modules.set(12, Slot::Zayden, "counting", false).await.unwrap();
+    let paused = app.page(REWARDS).await.unwrap();
+    assert!(paused.contains("Paused: turned off for this server"), "{paused}");
+
+    let id = milestones::rules::list(&pool, 12, Slot::Zayden).await.unwrap()[0]
+        .id
+        .to_string();
+    sqlx::query!("DELETE FROM scheduled_tasks").execute(&pool).await.unwrap();
+    let removed = app
+        .rewarded(
+            "remove-milestone",
+            &[("guild", "12"), ("bot", "zayden"), ("id", &id)],
+            "rewards-milestones",
+        )
+        .await
+        .unwrap();
+    assert!(removed.html.contains("Milestone role removed."), "{}", removed.html);
+    assert_eq!(app.rules(12, Slot::Zayden).await.unwrap(), Vec::<String>::new());
+    assert!(
+        app.queued(APP_ID, milestones::tasks::SYNC).await.unwrap(),
+        "no sync queued after the removal"
+    );
+
+    app.refused(
+        &member_route("remove-milestone"),
+        &[("guild", "12"), ("bot", "zayden"), ("id", &id)],
+        "that no longer exists",
+    )
+    .await
+    .unwrap();
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_rewards_page_adds_and_removes_winner_rewards(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = rewards_harness(pool.clone()).await.unwrap();
+
+    let added = app
+        .rewarded(
+            "add-podium",
+            &winner_fields("12", "counting.users:month", "21", "30", "22"),
+            "rewards-winners",
+        )
+        .await
+        .unwrap();
+    let id = app.winner_rules(12).await.unwrap()[0];
+    assert!(
+        app.queued(APP_ID, leaderboard::tasks::GUILD).await.unwrap(),
+        "no run queued"
+    );
+    for text in [
+        "Winner reward added.",
+        "Top counters \u{b7} every month in #chat",
+        "#bots",
+        "None yet",
+        "@Member",
+    ] {
+        assert!(added.html.contains(text), "{text}: {}", added.html);
+    }
+
+    for (place, user, value) in
+        [(1_i16, 41_i64, 1200_i64), (2, 43, 9), (3, 44, 8), (4, 45, 7), (5, 46, 6)]
+    {
+        sqlx::query!(
+            "INSERT INTO podium_results
+                 (rule, period_start, place, guild_id, slot, board, period, user_id, value)
+             VALUES ($1, '2026-11-01', $2, 12, 'zayden', 'counting.users', 'month', $3, $4)",
+            format!("podium:{id}"),
+            place,
+            user,
+            value
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    app.discord.get("/guilds/12/members/43", &member_with_roles(43, &[]));
+    app.discord.get("/guilds/12/members/44", &member_with_roles(44, &[]));
+    let won = app.page(REWARDS).await.unwrap();
+    let winners = "November 2026: 1. u41 (1,200), 2. u43 (9), 3. u44 (8), 2 more";
+    assert!(won.contains(winners), "{won}");
+
+    app.rewarded(
+        "add-podium",
+        &winner_fields("12", "party.trivia:all", "", "31", ""),
+        "rewards-winners",
+    )
+    .await
+    .unwrap();
+    let both = app.page(REWARDS).await.unwrap();
+    for text in ["Trivia \u{b7} all time", "Follows the board"] {
+        assert!(both.contains(text), "{text}: {both}");
+    }
+
+    let removed = app
+        .rewarded(
+            "remove-podium",
+            &[("guild", "12"), ("bot", "zayden"), ("id", &id.to_string())],
+            "rewards-winners",
+        )
+        .await
+        .unwrap();
+    assert!(removed.html.contains("Winner reward removed."), "{}", removed.html);
+    assert_eq!(app.winner_rules(12).await.unwrap().len(), 1);
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_rewards_page_keeps_live_boards_and_weekly_results(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = rewards_harness(pool.clone()).await.unwrap();
+    let live = || leaderboard::posts::live(&pool, 12, Slot::Zayden);
+    let results = || leaderboard::posts::results(&pool, 12, Slot::Zayden);
+
+    let added = app
+        .rewarded(
+            "add-live",
+            &live_fields("deadlock.squad:all", "", "22"),
+            "rewards-live",
+        )
+        .await
+        .unwrap();
+    let posts = live().await.unwrap();
+    assert_eq!(
+        (posts[0].board.as_str(), posts[0].channel_id),
+        ("deadlock.squad", 22)
+    );
+    assert!(
+        app.queued(APP_ID, leaderboard::tasks::GUILD).await.unwrap(),
+        "no run queued"
+    );
+    for text in
+        ["Live board added.", "Squad \u{b7} all time", "This server", "#bots"]
+    {
+        assert!(added.html.contains(text), "{text}: {}", added.html);
+    }
+
+    sqlx::query!("UPDATE board_posts SET message_id = 5 WHERE id = $1", posts[0].id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let id = posts[0].id.to_string();
+    let removed = app
+        .rewarded(
+            "remove-live",
+            &[("guild", "12"), ("bot", "zayden"), ("id", &id)],
+            "rewards-live",
+        )
+        .await
+        .unwrap();
+    assert!(removed.html.contains("Live board removed."), "{}", removed.html);
+    assert_eq!(live().await.unwrap(), []);
+    assert!(
+        app.queued(APP_ID, leaderboard::tasks::TAKE_DOWN).await.unwrap(),
+        "no take-down queued"
+    );
+
+    let lottery = |channel| {
+        [
+            ("guild", "12"),
+            ("bot", "zayden"),
+            ("payout", "gambling.lotto"),
+            ("results_channel_id", channel),
+        ]
+    };
+    let saved = app
+        .rewarded("save-results", &lottery("21"), "rewards-results")
+        .await
+        .unwrap();
+    let posted = results().await.unwrap();
+    assert_eq!(
+        (posted[0].payout.as_str(), posted[0].channel_id),
+        ("gambling.lotto", 21)
+    );
+    for text in ["Weekly results saved.", "Weekly Higher or Lower", "Lottery"] {
+        assert!(saved.html.contains(text), "{text}: {}", saved.html);
+    }
+    assert!(
+        saved.html.contains(r#"<option value="21" selected="">"#),
+        "{}",
+        saved.html
+    );
+
+    app.rewarded("save-results", &lottery(""), "rewards-results").await.unwrap();
+    assert_eq!(results().await.unwrap(), []);
+
+    app.app.modules.set(12, Slot::Zayden, "gambling", false).await.unwrap();
+    let off = app.page(REWARDS).await.unwrap();
+    assert!(!off.contains(r#"id="rewards-results""#), "{off}");
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_rewards_page_refuses_roles_it_may_not_hand_out(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = rewards_harness(pool.clone()).await.unwrap();
+    let add = member_route("add-milestone");
+    let fields = |stat, threshold, role| {
+        milestone_fields("12", "zayden", stat, threshold, role)
+    };
+    let field = "rewards-milestone-add-role-id";
+
+    app.app.modules.set(12, Slot::Zayden, "arcade", false).await.unwrap();
+    let off = app
+        .refused(
+            &add,
+            &fields("arcade.pie", "100", "30"),
+            "pick what members have to reach",
+        )
+        .await
+        .unwrap();
+    assert_eq!(value(&off, "rewards-milestone-add-threshold"), Some("100"), "{off}");
+
+    for (role, message) in [
+        ("33", "or belongs to an integration, so Zayden can"),
+        ("12", "or belongs to an integration, so Zayden can"),
+        ("34", "This role is above the bot"),
+        ("999", "that role is not on this server"),
+    ] {
+        let html = app
+            .refused(&add, &fields("counting.counts", "250", role), message)
+            .await
+            .unwrap();
+        assert_eq!(
+            value(&html, "rewards-milestone-add-threshold"),
+            Some("250"),
+            "{role}: {html}"
+        );
+        assert!(field_error(&html, field).is_some(), "{role}: {html}");
+    }
+
+    app.mock_hierarchy(12, &["35"], &["30"]);
+    let above = app
+        .refused(
+            &add,
+            &fields("counting.counts", "250", "31"),
+            "This role is above your highest role.",
+        )
+        .await
+        .unwrap();
+    assert!(above.contains(r#"<option value="31" selected="">"#), "{above}");
+    app.refused(
+        &member_route("add-podium"),
+        &winner_fields("12", "party.trivia:week", "", "31", ""),
+        "This role is above your highest role.",
+    )
+    .await
+    .unwrap();
+    assert_eq!(app.rules(12, Slot::Zayden).await.unwrap(), Vec::<String>::new());
+    assert_eq!(app.winner_rules(12).await.unwrap(), Vec::<i64>::new());
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_rewards_page_needs_manage_roles_pro_and_channels_of_the_server(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = rewards_harness(pool.clone()).await.unwrap();
+    app.counting_guild(7, false).await.unwrap();
+
+    let unpermitted = app
+        .refused(
+            "/guild/7/rewards/add-milestone",
+            &milestone_fields("7", "zayden", "counting.counts", "100", "30"),
+            "You need the Manage Roles permission to set up roles.",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        value(&unpermitted, "rewards-milestone-add-threshold"),
+        Some("100"),
+        "{unpermitted}"
+    );
+
+    let free = app
+        .refused(
+            "/guild/7/rewards/add-podium",
+            &winner_fields("7", "counting.users:month", "", "", "22"),
+            "rewards on counting boards need Zayden Pro",
+        )
+        .await
+        .unwrap();
+    assert!(
+        free.contains(r#"<option value="counting.users:month" selected="">"#),
+        "{free}"
+    );
+
+    // Rules made while the server had Pro, or by someone with Manage Roles.
+    let mut conn = pool.acquire().await.unwrap();
+    let board = party::PARTY_BOARDS.boards();
+    let paid = CountingBoards::new(Arc::new(CountingState::new()));
+    for (board, role, period) in [
+        (&board[0], Some(30), contracts::BoardPeriod::Week),
+        (&paid.boards()[0], None, contracts::BoardPeriod::Month),
+    ] {
+        let rule = leaderboard::podium::NewRule {
+            board,
+            channel_id: None,
+            period,
+            places: 1,
+            role_id: role,
+            announce_channel_id: Some(22),
+            created_by: 41,
+        };
+        let added = leaderboard::podium::add(&mut conn, 7, Slot::Zayden, &rule)
+            .await
+            .unwrap();
+        assert!(matches!(added, leaderboard::podium::Added::Saved(_)));
+    }
+    drop(conn);
+    let html = app.page("/guild/7/rewards").await.unwrap();
+    assert!(html.contains("Paused until the server has Zayden Pro"), "{html}");
+
+    let with_role = app.winner_rules(7).await.unwrap();
+    let role_rule = leaderboard::podium::list(&pool, 7, Slot::Zayden)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|rule| rule.role_id.is_some())
+        .unwrap()
+        .id
+        .to_string();
+    app.refused(
+        "/guild/7/rewards/remove-podium",
+        &[("guild", "7"), ("bot", "zayden"), ("id", &role_rule)],
+        "You need the Manage Roles permission to set up roles.",
+    )
+    .await
+    .unwrap();
+    assert_eq!(app.winner_rules(7).await.unwrap(), with_role);
+    app.refused(
+        "/guild/7/rewards/remove-milestone",
+        &[("guild", "7"), ("bot", "zayden"), ("id", "1")],
+        "You need the Manage Roles permission to set up roles.",
+    )
+    .await
+    .unwrap();
+
+    let foreign = app
+        .refused(
+            &member_route("add-live"),
+            &live_fields("party.trivia:week", "", "999"),
+            "that channel is not in this server",
+        )
+        .await
+        .unwrap();
+    assert!(
+        foreign.contains(r#"<option value="party.trivia:week" selected="">"#),
+        "{foreign}"
+    );
+    app.refused(
+        &member_route("add-live"),
+        &live_fields("party.trivia:week", "", "23"),
+        "pick a text or announcement channel in this server",
+    )
+    .await
+    .unwrap();
+    app.refused(
+        &member_route("add-podium"),
+        &winner_fields("12", "party.trivia:week", "", "", "999"),
+        "that channel is not in this server",
+    )
+    .await
+    .unwrap();
+    app.refused(
+        &member_route("save-results"),
+        &[
+            ("guild", "12"),
+            ("bot", "zayden"),
+            ("payout", "gambling.lotto"),
+            ("results_channel_id", "999"),
+        ],
+        "that channel is not in this server",
+    )
+    .await
+    .unwrap();
+
+    let none: [leaderboard::posts::LivePost; 0] = [];
+    assert_eq!(
+        leaderboard::posts::live(&pool, 12, Slot::Zayden).await.unwrap(),
+        none
+    );
+    assert_eq!(app.winner_rules(12).await.unwrap(), Vec::<i64>::new());
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_rewards_page_stops_at_the_twenty_sixth_rule(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = rewards_harness(pool.clone()).await.unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    for threshold in 1..=25 {
+        let rule = milestones::rules::NewRule {
+            stat: "counting.counts",
+            threshold,
+            role_id: 30,
+            sticky: true,
+            created_by: 41,
+        };
+        let added = milestones::rules::add(&mut conn, 12, Slot::Zayden, &rule)
+            .await
+            .unwrap();
+        assert!(matches!(added, milestones::rules::Added::Saved(_)));
+    }
+    drop(conn);
+
+    let full = app
+        .refused(
+            &member_route("add-milestone"),
+            &milestone_fields("12", "zayden", "counting.counts", "26", "30"),
+            "a server can have at most 25 of these; remove one first",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        value(&full, "rewards-milestone-add-threshold"),
+        Some("26"),
+        "{full}"
+    );
+    assert_eq!(app.rules(12, Slot::Zayden).await.unwrap().len(), 25);
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_rewards_of_zayden_and_maria_stay_apart(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness_with(pool.clone(), Some(MARIA_ID), |base| base).await.unwrap();
+    app.default_bot(APP_ID, Slot::Zayden, ZAYDEN_BOT).await.unwrap();
+    app.default_bot(MARIA_ID, Slot::Maria, MARIA_BOT).await.unwrap();
+    app.counting_guild(12, false).await.unwrap();
+    GuildPresence::joined(&pool, 12, MARIA_ID.cast_signed(), jiff::Timestamp::now())
+        .await
+        .unwrap();
+    app.mock_reward_roles();
+    app.mock_hierarchy(12, &["32"], &["35"]);
+    app.discord.get("/guilds/12/members/901", &member_with_roles(901, &[]));
+    let maria = milestone_fields("12", "maria", "party.trivia", "5", "30");
+    let add = member_route("add-milestone");
+
+    app.refused(&add, &maria, "This role is above the bot").await.unwrap();
+    let page = app.page("/guild/12/rewards?bot=maria").await.unwrap();
+    assert!(page.contains(r#"<nav aria-label="Bot">"#), "{page}");
+    assert!(!page.contains(r#"value="counting.counts""#), "{page}");
+
+    // Only Maria's member now sits high enough.
+    app.mock_hierarchy(12, &[], &["35"]);
+    app.discord.get("/guilds/12/members/901", &member_with_roles(901, &["32"]));
+    let reply = app.post_admin(&add, &maria).await.unwrap();
+    assert_eq!(reply.status, StatusCode::SEE_OTHER, "{}", reply.html);
+    assert_eq!(
+        reply.location.as_deref(),
+        Some("/guild/12/rewards?bot=maria#rewards-milestones")
+    );
+    assert_eq!(app.rules(12, Slot::Maria).await.unwrap(), ["party.trivia/5/30"]);
+    assert_eq!(app.rules(12, Slot::Zayden).await.unwrap(), Vec::<String>::new());
+    assert!(
+        app.queued(MARIA_ID, milestones::tasks::SYNC).await.unwrap(),
+        "no sync queued for Maria"
+    );
+    assert!(
+        !app.queued(APP_ID, milestones::tasks::SYNC).await.unwrap(),
+        "queued for Zayden"
+    );
+
+    let zayden = app.page(REWARDS).await.unwrap();
+    assert!(zayden.contains("No milestone roles yet."), "{zayden}");
+    app.refused(
+        &member_route("remove-milestone"),
+        &[
+            ("guild", "12"),
+            ("bot", "zayden"),
+            (
+                "id",
+                &milestones::rules::list(&pool, 12, Slot::Maria).await.unwrap()[0]
+                    .id
+                    .to_string(),
+            ),
+        ],
+        "that no longer exists",
+    )
+    .await
+    .unwrap();
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_rewards_page_is_for_server_admins_only(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.counting_guild(7, false).await.unwrap();
+    let fields = milestone_fields("7", "zayden", "counting.counts", "1", "30");
+    let add = "/guild/7/rewards/add-milestone";
+
+    assert!(login_redirect(&app.get("/guild/7/rewards", None).await.unwrap()));
+    assert!(login_redirect(&app.post(add, &fields, None).await.unwrap()));
+
+    let member = app.get("/guild/7/rewards", Some(MEMBER)).await.unwrap();
+    assert!(member.html.contains(&rewards_load_error()), "{}", member.html);
+    assert!(!member.html.contains("Milestone roles"), "{}", member.html);
+
+    let refused = app.post(add, &fields, Some(MEMBER)).await.unwrap();
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        canonical(&refused.html).contains(&summary(
+            "page",
+            "Not saved",
+            "you need Manage Server in this server to change this"
+        )),
+        "{}",
+        refused.html
+    );
+    assert_eq!(app.rules(7, Slot::Zayden).await.unwrap(), Vec::<String>::new());
+
+    let unknown = app.post_admin("/guild/7/rewards/nothing", &fields).await.unwrap();
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
 
     app.pool.close().await;
 }

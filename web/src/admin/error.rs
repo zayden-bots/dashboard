@@ -47,6 +47,7 @@ impl From<party::PartyError> for AdminError {
                 Self::Party("that item is no longer in the queue".to_owned())
             },
             party::PartyError::Database(e) => Self::Database(e.to_string()),
+            party::PartyError::Contract(e) => Self::Database(e.to_string()),
             party::PartyError::InvalidBody
             | party::PartyError::InvalidTrivia
             | party::PartyError::UnexpectedTrivia
@@ -80,14 +81,8 @@ impl From<party::PartyError> for AdminError {
             | party::PartyError::InvalidAnswer
             | party::PartyError::CustomNeedsReview
             | party::PartyError::InvalidRevealSecs
-            | party::PartyError::TooManyTiers
-            | party::PartyError::TierRoleTaken
             | party::PartyError::OpenWithChoices
             | party::PartyError::InvalidQuestion
-            | party::PartyError::InvalidRole
-            | party::PartyError::RoleOverlap
-            | party::PartyError::NeedsManageRoles
-            | party::PartyError::RoleTooHigh
             | party::PartyError::Ai(_) => Self::Party(e.to_string()),
         }
     }
