@@ -1,5 +1,6 @@
 use std::fmt::Display;
 
+use levels::XpSource;
 use topcoat::router::error::SeeOther;
 use twilight_http::response::DeserializeBodyError;
 use zayden_core::RoleRefusal;
@@ -223,6 +224,22 @@ pub enum EngagementError {
     /// Carries the form field that named the channel.
     #[error("pick a text or announcement channel in this server")]
     RewardTextChannel(&'static str),
+    #[error("a badge name needs 1 to {} characters", milestones::badges::MAX_NAME)]
+    BadgeName,
+    #[error("pick a colour for the badge")]
+    BadgeColour,
+    #[error("this server already has a badge with that name")]
+    BadgeExists,
+    #[error(
+        "this server already has {} badges; remove one first",
+        milestones::badges::MAX_BADGES
+    )]
+    BadgesFull,
+    #[error("{} must be a whole number from 0 to 100", .0.label())]
+    XpPercent(XpSource),
+    /// Carries the form field that was wrong.
+    #[error("enter a whole number of days from 0 to 365")]
+    RewardDays(&'static str),
 }
 
 impl EngagementError {
@@ -318,7 +335,13 @@ impl EngagementError {
             | Self::RewardExists
             | Self::RewardFull(_)
             | Self::RewardMissing
-            | Self::RewardTextChannel(_) => false,
+            | Self::RewardTextChannel(_)
+            | Self::BadgeName
+            | Self::BadgeColour
+            | Self::BadgeExists
+            | Self::BadgesFull
+            | Self::XpPercent(_)
+            | Self::RewardDays(_) => false,
         }
     }
 

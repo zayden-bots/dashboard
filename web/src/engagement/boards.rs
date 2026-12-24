@@ -1,9 +1,11 @@
+use std::collections::HashSet;
 use std::sync::{Arc, LazyLock};
 
 use ::deadlock::board as deadlock_boards;
 use ::levels::{LevelsBoards, LevelsStats};
 use ::party::{PARTY_BOARDS, PARTY_STATS};
 use arcade::{ARCADE_BOARDS, ARCADE_STATS};
+use contracts::privacy::{LEADERBOARDS, allowed};
 use contracts::{
     BoardDef,
     BoardGroup,
@@ -21,13 +23,19 @@ use contracts::{
 use counting::CountingBoards;
 use counting::state::CountingState;
 use counting::stats::CountingStats;
+use discover::{CHESS_BOARDS, CHESS_STATS};
 use futures_util::future::join_all;
 use gambling::{GamblingBoards, LottoDraw, WeeklyGems};
 use jellyfin::{JELLYFIN_BOARDS, JELLYFIN_STATS};
+use leaderboard::privacy::HIDDEN;
+use sqlx::PgPool;
+use ticket::UserId;
 use topcoat::context::Cx;
+use tracing::error;
 use twilight_http::Client;
 use twilight_model::id::Id;
 use twilight_model::user::User;
+use verify::VerifyStats;
 use zayden_app::applications::Slot;
 use zayden_app::modules::ModuleStates;
 use zayden_app::state::AppState as ZaydenAppState;
@@ -36,7 +44,7 @@ use zayden_core::paginate::PAGE_SIZE;
 use super::board_view::BoardView;
 use super::display::channel_label;
 use super::error::{EngagementError, server_err};
-use super::parse::guild_ref;
+use super::parse::{guild_ref, usable_id};
 use crate::auth::{
     ChannelInfo,
     admin_guild_id,
@@ -49,14 +57,19 @@ use crate::auth::{
 use crate::guild::seat::{self, ZAYDEN_ONLY};
 use crate::state::{DiscordState, MemberCard, WebState};
 
+struct Boards {
+    group: &'static BoardGroup,
+    defs: &'static [BoardDef],
+    /// `None` when the dashboard can't run the module's queries.
+    provider: Option<Arc<dyn BoardProvider>>,
+}
+
 struct BoardSource {
     module: &'static str,
     slots: &'static [Slot],
-    group: &'static BoardGroup,
-    boards: &'static [BoardDef],
+    /// `None` for a module that has stats and no board.
+    boards: Option<Boards>,
     stats: &'static [StatInfo],
-    /// `None` when the dashboard can't run the module's queries.
-    provider: Option<Arc<dyn BoardProvider>>,
 }
 
 impl BoardSource {
@@ -66,14 +79,12 @@ impl BoardSource {
         provider: Arc<dyn BoardProvider>,
         stats: &'static [StatInfo],
     ) -> Self {
-        Self {
-            module,
-            slots,
+        let boards = Boards {
             group: provider.group(),
-            boards: provider.boards(),
-            stats,
+            defs: provider.boards(),
             provider: Some(provider),
-        }
+        };
+        Self { module, slots, boards: Some(boards), stats }
     }
 }
 
@@ -113,13 +124,27 @@ static CATALOG: LazyLock<Vec<BoardSource>> = LazyLock::new(|| {
             Arc::new(JELLYFIN_BOARDS),
             JELLYFIN_STATS.stats(),
         ),
+        BoardSource::served(
+            "discover",
+            ZAYDEN,
+            Arc::new(CHESS_BOARDS),
+            CHESS_STATS.stats(),
+        ),
         BoardSource {
             module: "deadlock",
             slots: ZAYDEN,
-            group: &deadlock_boards::GROUP,
-            boards: &deadlock_boards::BOARDS,
+            boards: Some(Boards {
+                group: &deadlock_boards::GROUP,
+                defs: &deadlock_boards::BOARDS,
+                provider: None,
+            }),
             stats: &[],
-            provider: None,
+        },
+        BoardSource {
+            module: "verify",
+            slots: ZAYDEN,
+            boards: None,
+            stats: VerifyStats.stats(),
         },
     ]
 });
@@ -159,9 +184,11 @@ pub(super) async fn reward_catalog(
     let states = app.modules.states(guild_id, slot).await?;
     let mut catalog = RewardCatalog { boards: Vec::new(), stats: Vec::new() };
     for source in sources(&states, slot) {
-        catalog
-            .boards
-            .extend(source.boards.iter().map(|board| (source.group.name, board)));
+        if let Some(boards) = &source.boards {
+            catalog
+                .boards
+                .extend(boards.defs.iter().map(|board| (boards.group.name, board)));
+        }
         catalog.stats.extend_from_slice(source.stats);
     }
 
@@ -181,9 +208,9 @@ pub(super) async fn offered_payouts(
 
 /// The board with this key and its group, whether its module is on or not.
 pub(super) fn any_board(key: &str) -> Option<(&'static str, &'static BoardDef)> {
-    CATALOG.iter().find_map(|source| {
-        let board = source.boards.iter().find(|board| board.key == key)?;
-        Some((source.group.name, board))
+    CATALOG.iter().filter_map(|source| source.boards.as_ref()).find_map(|boards| {
+        let board = boards.defs.iter().find(|board| board.key == key)?;
+        Some((boards.group.name, board))
     })
 }
 
@@ -262,8 +289,8 @@ fn sources(
     })
 }
 
-fn boards_of(sources: &[&'static BoardSource]) -> Vec<&'static BoardDef> {
-    sources.iter().flat_map(|source| source.boards).collect()
+fn defs_of(offered: &[&'static Boards]) -> Vec<&'static BoardDef> {
+    offered.iter().flat_map(|boards| boards.defs).collect()
 }
 
 /// Needs guild admin access for every scope, the global one included.
@@ -283,9 +310,10 @@ pub async fn load_boards(
         }
         let states = app.modules.states(guild_id, seat.slot).await?;
         let found: Vec<_> = sources(&states, seat.slot)
-            .filter(|source| source.provider.is_some())
+            .filter_map(|source| source.boards.as_ref())
+            .filter(|boards| boards.provider.is_some())
             .collect();
-        let resolved = view.with_bot(seat.slot).resolve(&boards_of(&found));
+        let resolved = view.with_bot(seat.slot).resolve(&defs_of(&found));
         if let Some((view, _)) = resolved {
             bots.push(BotTab { slot: seat.slot, name: seat.name, view });
         }
@@ -294,7 +322,7 @@ pub async fn load_boards(
         }
     }
 
-    let Some((view, board)) = view.resolve(&boards_of(&offered)) else {
+    let Some((view, board)) = view.resolve(&defs_of(&offered)) else {
         return Ok(BoardsPage {
             view: view.clone(),
             bots,
@@ -306,11 +334,11 @@ pub async fn load_boards(
     };
     let groups = offered
         .iter()
-        .map(|source| GroupTab { name: source.group.name, boards: source.boards })
+        .map(|boards| GroupTab { name: boards.group.name, boards: boards.defs })
         .collect();
     let provider = offered
         .iter()
-        .filter_map(|source| source.provider.as_ref())
+        .filter_map(|boards| boards.provider.as_ref())
         .find(|provider| provider.boards().contains(board))
         .ok_or(EngagementError::Invalid("board"))?;
 
@@ -343,6 +371,14 @@ pub async fn load_boards(
     })
 }
 
+/// Who may be shown by name; nobody when their choices can't be read.
+async fn named(pool: &PgPool, users: &[UserId]) -> HashSet<UserId> {
+    allowed(pool, &LEADERBOARDS, users).await.unwrap_or_else(|error| {
+        error!(%error, "leaderboard privacy unreadable; hiding every member");
+        HashSet::new()
+    })
+}
+
 async fn name_rows(
     cx: &Cx,
     guild: &str,
@@ -367,21 +403,38 @@ async fn name_rows(
             Vec::new()
         };
 
+    let users: Vec<UserId> = entries
+        .iter()
+        .filter_map(|entry| match entry.subject {
+            Subject::User(id) => Some(id),
+            Subject::Channel(_) | Subject::Guild(_) => None,
+        })
+        .collect();
+    let named = named(db_pool(cx)?, &users).await;
+
+    let names =
+        Names { state, local: local.as_ref(), channels: &channels, named: &named };
     let first = u64::from(view.page.saturating_sub(1)) * u64::from(PAGE_SIZE) + 1;
-    Ok(join_all((first..).zip(entries).map(|(rank, entry)| {
-        name_row(state, local.as_ref(), &channels, rank, entry)
-    }))
+    Ok(join_all(
+        (first..).zip(entries).map(|(rank, entry)| name_row(names, rank, entry)),
+    )
     .await)
 }
 
-async fn name_row(
-    state: &WebState,
-    local: Option<&(u64, Arc<Client>)>,
-    channels: &[ChannelInfo],
-    rank: u64,
-    entry: Entry,
-) -> BoardRow {
+#[derive(Clone, Copy)]
+struct Names<'a> {
+    state: &'a WebState,
+    local: Option<&'a (u64, Arc<Client>)>,
+    channels: &'a [ChannelInfo],
+    named: &'a HashSet<UserId>,
+}
+
+async fn name_row(names: Names<'_>, rank: u64, entry: Entry) -> BoardRow {
+    let Names { state, local, channels, named } = names;
     let (subject, label, avatar) = match entry.subject {
+        Subject::User(id) if !named.contains(&id) => {
+            (SubjectKind::Member, HIDDEN.to_owned(), None)
+        },
         Subject::User(id) => {
             let card = member_card(&state.discord, local, id.get()).await;
             (SubjectKind::Member, card.name, card.avatar)
@@ -474,12 +527,22 @@ pub(super) async fn member_names(
     }
     let state = web_state(cx)?;
     let local = (guild_id.cast_unsigned(), guild_client(cx, guild_id).await?);
-    let cards = join_all(
-        users.iter().map(|user| member_card(&state.discord, Some(&local), *user)),
-    )
-    .await;
+    let ids: Vec<UserId> = users
+        .iter()
+        .filter_map(|&user| usable_id("user id", user).ok())
+        .map(|id| UserId::new(id.get()))
+        .collect();
+    let named: HashSet<u64> =
+        named(db_pool(cx)?, &ids).await.into_iter().map(UserId::get).collect();
 
-    Ok(cards.into_iter().map(|card| card.name).collect())
+    Ok(join_all(users.iter().map(async |&user| {
+        if named.contains(&user) {
+            member_card(&state.discord, Some(&local), user).await.name
+        } else {
+            HIDDEN.to_owned()
+        }
+    }))
+    .await)
 }
 
 async fn fetch_server(state: &WebState, guild: u64) -> Option<String> {

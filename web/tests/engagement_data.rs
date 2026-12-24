@@ -999,7 +999,7 @@ async fn a_board_pages_ten_rows_and_names_only_those(pool: PgPool) {
     assert_eq!(lines[..5], [
         "at /guild/7/leaderboards?board=levels.xp",
         "bots Zayden=/guild/7/leaderboards?board=levels.xp",
-        "groups levels gambling counting arcade trivia jellyfin",
+        "groups levels gambling counting arcade trivia jellyfin chess",
         "board levels.xp",
         "next true",
     ]);
@@ -1082,7 +1082,7 @@ async fn every_board_answers_in_every_scope_and_period_it_offers(pool: PgPool) {
     app.seat(7, APP_ID).await.unwrap();
 
     for (group, boards) in [
-        ("levels", vec!["levels.xp"]),
+        ("levels", vec!["levels.xp", "levels.voice"]),
         ("gambling", vec![
             "gambling.coins",
             "gambling.gems",
@@ -1093,7 +1093,8 @@ async fn every_board_answers_in_every_scope_and_period_it_offers(pool: PgPool) {
         ("counting", vec!["counting.users", "counting.high", "counting.total"]),
         ("arcade", vec!["arcade.pie", "arcade.hangman", "arcade.scramble"]),
         ("trivia", vec!["party.trivia"]),
-        ("jellyfin", vec!["jellyfin.all", "jellyfin.guess", "jellyfin.trivia"]),
+        ("jellyfin", vec!["jellyfin.all", "jellyfin.guess"]),
+        ("chess", vec!["discover.chess"]),
     ] {
         for board in boards {
             // The global counting pages outlive one test's database.
@@ -1210,6 +1211,49 @@ async fn members_are_named_by_the_server_then_by_discord_and_only_found_names_st
 }
 
 #[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn a_member_who_hid_their_name_is_never_looked_up(pool: PgPool) {
+    let app = harness(pool).await.unwrap();
+    seed_levels(&app).await.unwrap();
+    let ally = named_member(&user_json(1000, "alice", None, Some(AVATAR)), None);
+    app.discord.get("/guilds/7/members/1000", &ally);
+    let mut conn = app.pool.acquire().await.unwrap();
+    zayden_app::privacy::set(&mut conn, 1000, &[("leaderboards", false)])
+        .await
+        .unwrap();
+
+    let here = app.rows("").await.unwrap();
+    assert_eq!(here[0], level_row(1, "Hidden member", 20, 100, 50));
+    assert_eq!(here[1], level_row(2, "User 1001", 19, 99, 51));
+    let world = app.rows("scope=global").await.unwrap();
+    assert_eq!(world[3], level_row(4, "Hidden member", 20, 100, 50));
+    assert_eq!(app.discord.count("GET", "/guilds/7/members/1000"), 0);
+    assert_eq!(app.discord.count("GET", "/users/1000"), 0);
+
+    zayden_app::privacy::set(&mut conn, 1000, &[("leaderboards", true)])
+        .await
+        .unwrap();
+    let back = app.rows("").await.unwrap();
+    assert!(back[0].starts_with("1|Member|alice|https://"), "{back:?}");
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn everyone_is_hidden_when_the_choices_cant_be_read(pool: PgPool) {
+    let app = harness(pool).await.unwrap();
+    seed_levels(&app).await.unwrap();
+    // Reverts 0102 and everything after it, so the privacy table is gone.
+    schema::MIGRATOR.undo(&app.pool, 101).await.unwrap();
+
+    let rows = app.rows("").await.unwrap();
+
+    assert_eq!(rows.len(), 10);
+    for row in &rows {
+        assert!(row.contains("|Member|Hidden member|-|"), "{row}");
+    }
+    assert_eq!(app.paths("/guilds/7/members/"), [""; 0]);
+    assert_eq!(app.paths("/users/"), [""; 0]);
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
 async fn each_bot_offers_its_own_boards_without_the_modules_that_are_off(
     pool: PgPool,
 ) {
@@ -1251,7 +1295,8 @@ async fn each_bot_offers_its_own_boards_without_the_modules_that_are_off(
         "party.trivia"
     );
 
-    for module in ["gambling", "counting", "arcade", "party", "jellyfin"] {
+    for module in ["gambling", "counting", "arcade", "party", "jellyfin", "discover"]
+    {
         app.turn_off(Slot::Zayden, module).await.unwrap();
     }
     assert_eq!(app.line("groups", "").await.unwrap(), "levels");

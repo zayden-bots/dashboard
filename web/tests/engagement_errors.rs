@@ -80,6 +80,24 @@ fn every_message_matches_what_the_dashboard_shows() {
             "a server can have at most 3 of these; remove one first",
         ),
         (EngagementError::RewardMissing, "that no longer exists"),
+        (EngagementError::BadgeName, "a badge name needs 1 to 24 characters"),
+        (EngagementError::BadgeColour, "pick a colour for the badge"),
+        (
+            EngagementError::BadgeExists,
+            "this server already has a badge with that name",
+        ),
+        (
+            EngagementError::BadgesFull,
+            "this server already has 25 badges; remove one first",
+        ),
+        (
+            EngagementError::XpPercent(levels::XpSource::Voice),
+            "Voice time must be a whole number from 0 to 100",
+        ),
+        (
+            EngagementError::RewardDays("min_member_days"),
+            "enter a whole number of days from 0 to 365",
+        ),
         (
             EngagementError::RewardTextChannel("target_channel_id"),
             "pick a text or announcement channel in this server",

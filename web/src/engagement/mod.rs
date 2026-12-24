@@ -10,7 +10,7 @@ mod form;
 pub mod games;
 pub mod greetings;
 pub mod levels;
-mod parse;
+pub(crate) mod parse;
 pub mod party;
 pub mod reaction_roles;
 pub mod rewards;

@@ -2,7 +2,7 @@
 
 @source "./src/**/*.rs";
 @source "./assets/loadout-editor.js";
-@source not "./src/components/{accordion,alert_dialog,avatar,breadcrumb,card,dialog,dropdown_menu,floating,hover_card,kbd,navigation_menu,popover,progress,sheet,sidebar,spinner,switch,toggle,tooltip}.rs";
+@source not "./src/components/{accordion,alert_dialog,avatar,breadcrumb,card,dialog,dropdown_menu,floating,hover_card,kbd,navigation_menu,popover,sheet,sidebar,spinner,toggle,tooltip}.rs";
 
 @custom-variant dark (&:is(.dark *));
 

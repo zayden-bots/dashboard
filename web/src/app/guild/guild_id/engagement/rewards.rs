@@ -1,3 +1,4 @@
+mod badges;
 mod live;
 mod milestones;
 mod results;
@@ -16,6 +17,7 @@ use topcoat::runtime::{PrefetchMode, link_attrs};
 use topcoat::view::{View, ViewExt, component, view};
 use zayden_app::applications::Slot;
 
+use self::badges::badges_section;
 use self::live::live_section;
 use self::milestones::milestones_section;
 use self::results::results_section;
@@ -41,6 +43,8 @@ use crate::components::pickers::{
 };
 use crate::components::tabs::{tabs_list, tabs_trigger};
 use crate::engagement::rewards::{
+    BadgeForm,
+    BadgeRefForm,
     LiveForm,
     MilestoneForm,
     MilestoneRefForm,
@@ -49,11 +53,13 @@ use crate::engagement::rewards::{
     PostRefForm,
     ResultsForm,
     RewardsPage,
+    add_badge,
     add_live,
     add_milestone,
     add_podium,
     board_name,
     load_rewards_page,
+    remove_badge,
     remove_live,
     remove_milestone,
     remove_podium,
@@ -68,12 +74,15 @@ const PAGE: &str = "rewards";
 const TITLE: &str = "Rewards";
 
 const MILESTONES: &str = "rewards-milestones";
+const BADGES: &str = "rewards-badges";
 const WINNERS: &str = "rewards-winners";
 const LIVE: &str = "rewards-live";
 const RESULTS: &str = "rewards-results";
 
 const MILESTONE_FORM: &str = "rewards-milestone-add";
 const MILESTONE_ROW_FORM: &str = "rewards-milestone-row";
+const BADGE_FORM: &str = "rewards-badge-add";
+const BADGE_ROW_FORM: &str = "rewards-badge-row";
 const WINNER_FORM: &str = "rewards-winner-add";
 const WINNER_ROW_FORM: &str = "rewards-winner-row";
 const LIVE_FORM: &str = "rewards-live-add";
@@ -84,6 +93,8 @@ const RESULTS_FORM: &str = "rewards-results-save";
 enum RewardAction {
     AddMilestone,
     RemoveMilestone,
+    AddBadge,
+    RemoveBadge,
     AddPodium,
     RemovePodium,
     AddLive,
@@ -95,6 +106,8 @@ impl FormAction for RewardAction {
     const ALL: &'static [Self] = &[
         Self::AddMilestone,
         Self::RemoveMilestone,
+        Self::AddBadge,
+        Self::RemoveBadge,
         Self::AddPodium,
         Self::RemovePodium,
         Self::AddLive,
@@ -106,6 +119,8 @@ impl FormAction for RewardAction {
         match self {
             Self::AddMilestone => "add-milestone",
             Self::RemoveMilestone => "remove-milestone",
+            Self::AddBadge => "add-badge",
+            Self::RemoveBadge => "remove-badge",
             Self::AddPodium => "add-podium",
             Self::RemovePodium => "remove-podium",
             Self::AddLive => "add-live",
@@ -120,6 +135,8 @@ impl RewardAction {
         match self {
             Self::AddMilestone => MILESTONE_FORM,
             Self::RemoveMilestone => MILESTONE_ROW_FORM,
+            Self::AddBadge => BADGE_FORM,
+            Self::RemoveBadge => BADGE_ROW_FORM,
             Self::AddPodium => WINNER_FORM,
             Self::RemovePodium => WINNER_ROW_FORM,
             Self::AddLive => LIVE_FORM,
@@ -131,6 +148,7 @@ impl RewardAction {
     const fn section(self) -> &'static str {
         match self {
             Self::AddMilestone | Self::RemoveMilestone => MILESTONES,
+            Self::AddBadge | Self::RemoveBadge => BADGES,
             Self::AddPodium | Self::RemovePodium => WINNERS,
             Self::AddLive | Self::RemoveLive => LIVE,
             Self::SaveResults => RESULTS,
@@ -141,6 +159,8 @@ impl RewardAction {
         match self {
             Self::AddMilestone => "Milestone role added.",
             Self::RemoveMilestone => "Milestone role removed.",
+            Self::AddBadge => "Badge added.",
+            Self::RemoveBadge => "Badge removed.",
             Self::AddPodium => "Winner reward added.",
             Self::RemovePodium => "Winner reward removed.",
             Self::AddLive => "Live board added.",
@@ -248,6 +268,16 @@ async fn save(
             form.ensure_path_guild(guild_id)?;
             remove_milestone(cx, &form).await
         },
+        RewardAction::AddBadge => {
+            let form = BadgeForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            add_badge(cx, &form).await
+        },
+        RewardAction::RemoveBadge => {
+            let form = BadgeRefForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            remove_badge(cx, &form).await
+        },
         RewardAction::AddPodium => {
             let form = PodiumForm::from_pairs(pairs)?;
             form.ensure_path_guild(guild_id)?;
@@ -339,6 +369,12 @@ async fn rewards_body(
                 page: page,
                 state: state
             )
+            badges_section(
+                guild_id: guild_id,
+                bot: current.slot,
+                page: page,
+                state: state
+            )
             winners_section(
                 guild_id: guild_id,
                 bot: current.slot,
@@ -389,6 +425,25 @@ async fn bot_tabs(
             )
         </nav>
     })
+}
+
+fn stat_choices(page: &RewardsPage) -> Vec<SelectOption> {
+    page.catalog
+        .stats
+        .iter()
+        .map(|stat| SelectOption {
+            value: stat.key.to_owned(),
+            label: stat.label.to_owned(),
+        })
+        .collect()
+}
+
+fn has_flag_stat(page: &RewardsPage) -> bool {
+    page.catalog.stats.iter().any(|stat| stat.flag)
+}
+
+fn goal_help(page: &RewardsPage) -> Option<&'static str> {
+    has_flag_stat(page).then_some("Leave blank for Verified.")
 }
 
 fn channels_of(page: &RewardsPage) -> &[ChannelInfo] {

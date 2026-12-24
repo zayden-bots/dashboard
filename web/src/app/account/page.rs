@@ -171,6 +171,19 @@ async fn account_page(
             }
             deadlock_section(prefs: summaries)
             devices_section(devices: devices)
+            <section
+                class="flex flex-col items-start gap-3 mt-10"
+                aria-labelledby="account-privacy-title"
+            >
+                <h2 class="label" id="account-privacy-title">"Privacy"</h2>
+                <p class="page-lead">"Choose what others can see about you."</p>
+                <a
+                    href="/account/privacy"
+                    class=(button_variants(ButtonVariant::Secondary, ButtonSize::Md))
+                >
+                    "Privacy settings"
+                </a>
+            </section>
         </div>
     })
 }

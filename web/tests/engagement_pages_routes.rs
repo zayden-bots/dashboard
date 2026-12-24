@@ -21,7 +21,9 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::Duration;
 
+use ::levels::XpSource;
 use contracts::BoardProvider;
+use contracts::eligibility::RewardRules;
 use counting::CountingBoards;
 use counting::state::CountingState;
 use http_body_util::BodyExt;
@@ -929,11 +931,19 @@ async fn the_leaderboards_page_pages_a_board_by_links_and_names_its_members(
             ("Arcade", "/guild/11/leaderboards?board=arcade.pie"),
             ("Trivia", "/guild/11/leaderboards?board=party.trivia"),
             ("Jellyfin", "/guild/11/leaderboards?board=jellyfin.all"),
+            ("Chess", "/guild/11/leaderboards?board=discover.chess"),
         ])),
         "{empty}"
     );
     assert!(canonical_empty.contains(&scope(11, false)), "{empty}");
-    for label in ["Bot", "Board", "Period"] {
+    assert!(
+        canonical_empty.contains(&tabs("Board", "Levels", &[
+            ("Levels", "/guild/11/leaderboards?board=levels.xp"),
+            ("Voice time", "/guild/11/leaderboards?board=levels.voice"),
+        ])),
+        "{empty}"
+    );
+    for label in ["Bot", "Period"] {
         assert!(
             !empty.contains(&format!(r#"<nav aria-label="{label}">"#)),
             "{label}: {empty}"
@@ -2133,7 +2143,7 @@ fn action(name: &str) -> String {
 }
 
 const CHANNEL_SELECT_OPTIONS: &str = "<option value=\"\" selected=\"\">(not set)</option><option value=\"23\">\u{25b8} Lounge</option><option value=\"20\"># rules</option><option value=\"21\"># chat</option><option value=\"22\"># bots</option>";
-const LEGEND_LIST: &str = r#"<ul class="placeholder-legend"><li><code>{user}</code> - mentions the person being greeted, or the sender when the command is run without a user.</li><li><code>{author}</code> - mentions whoever ran the command.</li></ul>"#;
+const LEGEND_LIST: &str = r#"<ul class="placeholder-legend"><li><code>{user}</code> - mentions the person being greeted, or the sender when the command is run without a user.</li><li><code>{author}</code> - mentions whoever ran the command.</li><li><code>{partner}</code> - mentions the greeted person's partners in this server. The line is left out if they have none or keep their family private.</li><li><code>{level}</code> - the greeted person's level in this server. The line is left out if they have none or keep it private.</li></ul>"#;
 fn see_plans() -> String {
     format!(
         r#"<p class="flex flex-wrap items-center gap-2 m-0 text-[13px] text-text-2"><span class="{BADGE_OUTLINE}">Pro</span><span>On Pro these floors drop to 3s and 1s.</span><a class="inline-flex items-center min-h-(--target-min) max-md:min-h-(--row-h)" href="/upgrade">See plans</a></p>"#
@@ -4766,6 +4776,15 @@ async fn the_rewards_page_adds_and_removes_winner_rewards(
     let winners = "November 2026: 1. u41 (1,200), 2. u43 (9), 3. u44 (8), 2 more";
     assert!(won.contains(winners), "{won}");
 
+    let mut conn = pool.acquire().await.unwrap();
+    zayden_app::privacy::set(&mut conn, 43, &[("leaderboards", false)])
+        .await
+        .unwrap();
+    let private = app.page(REWARDS).await.unwrap();
+    let winners = "1. u41 (1,200), 2. Hidden member (9), 3. u44 (8), 2 more";
+    assert!(private.contains(winners), "{private}");
+    drop(conn);
+
     app.rewarded(
         "add-podium",
         &winner_fields("12", "party.trivia:all", "", "31", ""),
@@ -5222,6 +5241,461 @@ async fn the_rewards_page_is_for_server_admins_only(
 
     let unknown = app.post_admin("/guild/7/rewards/nothing", &fields).await.unwrap();
     assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+
+    app.pool.close().await;
+}
+
+const fn badge_fields<'a>(
+    guild: &'a str,
+    stat: &'a str,
+    threshold: &'a str,
+    name: &'a str,
+    colour: &'a str,
+) -> [(&'a str, &'a str); 6] {
+    [
+        ("guild", guild),
+        ("bot", "zayden"),
+        ("stat", stat),
+        ("threshold", threshold),
+        ("name", name),
+        ("colour", colour),
+    ]
+}
+
+async fn badge_names(
+    pool: &PgPool,
+    guild: i64,
+    slot: Slot,
+) -> TestResult<Vec<String>> {
+    Ok(milestones::badges::list(pool, guild, slot)
+        .await?
+        .into_iter()
+        .map(|badge| format!("{}/{}/{}", badge.stat, badge.threshold, badge.name))
+        .collect())
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_rewards_page_adds_and_removes_badges(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = rewards_harness(pool.clone()).await.unwrap();
+
+    let empty = app.page(REWARDS).await.unwrap();
+    for text in [
+        r#"id="rewards-badges""#,
+        "Badges show on a member's profile card while they are at or above the goal. Only the highest badge for each goal type shows.",
+        "No badges yet.",
+    ] {
+        assert!(empty.contains(text), "{text}: {empty}");
+    }
+
+    let added = app
+        .rewarded(
+            "add-badge",
+            &badge_fields("12", "counting.counts", "100", "Counter", "#f59e0b"),
+            "rewards-badges",
+        )
+        .await
+        .unwrap();
+    for text in [
+        "Badge added.",
+        "Counter",
+        "100 counts",
+        r#"style="background-color: #f59e0b; color: #000000""#,
+    ] {
+        assert!(added.html.contains(text), "{text}: {}", added.html);
+    }
+    let night = app
+        .rewarded(
+            "add-badge",
+            &badge_fields("12", "counting.counts", "500", "Night", "#000000"),
+            "rewards-badges",
+        )
+        .await
+        .unwrap();
+    assert!(
+        night.html.contains(r#"style="background-color: #000000; color: #ffffff""#),
+        "{}",
+        night.html
+    );
+
+    for (fields, field, message) in [
+        (
+            badge_fields("12", "counting.counts", "5", "Counter", "#000000"),
+            "name",
+            "this server already has a badge with that name",
+        ),
+        (
+            badge_fields("12", "counting.counts", "5", "  ", "#000000"),
+            "name",
+            "a badge name needs 1 to 24 characters",
+        ),
+        (
+            badge_fields("12", "counting.counts", "5", "Dim", "red;x:y"),
+            "colour",
+            "pick a colour for the badge",
+        ),
+        (
+            badge_fields("12", "counting.counts", "", "Dim", "#000000"),
+            "threshold",
+            "the goal must be a whole number of 1 or more",
+        ),
+        (
+            badge_fields("12", "nope", "5", "Dim", "#000000"),
+            "stat",
+            "pick what members have to reach",
+        ),
+    ] {
+        let html =
+            app.refused(&member_route("add-badge"), &fields, message).await.unwrap();
+        let id = format!("rewards-badge-add-{field}");
+        assert_eq!(field_error(&html, &id), Some(message), "{html}");
+        assert!(!html.contains("background-color: red"), "{html}");
+    }
+    assert_eq!(badge_names(&pool, 12, Slot::Zayden).await.unwrap(), [
+        "counting.counts/100/Counter",
+        "counting.counts/500/Night"
+    ]);
+
+    app.app.modules.set(12, Slot::Zayden, "counting", false).await.unwrap();
+    let paused = app.page(REWARDS).await.unwrap();
+    assert!(paused.contains("Paused: turned off for this server"), "{paused}");
+    app.refused(
+        &member_route("add-badge"),
+        &badge_fields("12", "counting.counts", "5", "Dim", "#000000"),
+        "pick what members have to reach",
+    )
+    .await
+    .unwrap();
+
+    let id = milestones::badges::list(&pool, 12, Slot::Zayden).await.unwrap()[0]
+        .id
+        .to_string();
+    let fields = [("guild", "12"), ("bot", "zayden"), ("id", id.as_str())];
+    let removed =
+        app.rewarded("remove-badge", &fields, "rewards-badges").await.unwrap();
+    assert!(removed.html.contains("Badge removed."), "{}", removed.html);
+    assert_eq!(badge_names(&pool, 12, Slot::Zayden).await.unwrap(), [
+        "counting.counts/500/Night"
+    ]);
+    app.refused(&member_route("remove-badge"), &fields, "that no longer exists")
+        .await
+        .unwrap();
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn badges_need_an_admin_of_their_server_and_no_role_permission(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = rewards_harness(pool.clone()).await.unwrap();
+    app.counting_guild(7, false).await.unwrap();
+    let path = "/guild/7/rewards/add-badge";
+    let fields = badge_fields("7", "counting.counts", "10", "Ten", "#f59e0b");
+
+    for cookie in [None, Some(MEMBER)] {
+        app.post(path, &fields, cookie).await.unwrap();
+    }
+    assert_eq!(
+        badge_names(&pool, 7, Slot::Zayden).await.unwrap(),
+        Vec::<String>::new()
+    );
+
+    let added = app.post_admin(path, &fields).await.unwrap();
+    assert_eq!(added.location.as_deref(), Some("/guild/7/rewards#rewards-badges"));
+    let id = milestones::badges::list(&pool, 7, Slot::Zayden).await.unwrap()[0]
+        .id
+        .to_string();
+
+    app.refused(
+        &member_route("remove-badge"),
+        &[("guild", "12"), ("bot", "zayden"), ("id", &id)],
+        "that no longer exists",
+    )
+    .await
+    .unwrap();
+    assert_eq!(badge_names(&pool, 7, Slot::Zayden).await.unwrap(), [
+        "counting.counts/10/Ten"
+    ]);
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn verified_is_a_goal_that_takes_no_number(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    const HELP: &str = "Leave blank for Verified.";
+    const KEPT: &str = "The Verified role stays with members who leave and come back, even before they verify again.";
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = rewards_harness(pool.clone()).await.unwrap();
+
+    let page = app.page(REWARDS).await.unwrap();
+    for text in [HELP, KEPT, r#"<option value="verify.verified">Verified</option>"#]
+    {
+        assert!(page.contains(text), "{text}: {page}");
+    }
+    for form in ["rewards-milestone-add", "rewards-badge-add"] {
+        let goal = element(&page, "input", &format!("{form}-threshold"))
+            .unwrap_or_default();
+        assert!(goal.contains(r#"type="number""#), "{form}: {goal}");
+        assert!(!goal.contains("required"), "{form}: {goal}");
+    }
+
+    for (threshold, role) in [("", "30"), ("500", "31")] {
+        app.rewarded(
+            "add-milestone",
+            &milestone_fields("12", "zayden", "verify.verified", threshold, role),
+            "rewards-milestones",
+        )
+        .await
+        .unwrap();
+    }
+    assert_eq!(app.rules(12, Slot::Zayden).await.unwrap(), [
+        "verify.verified/1/30",
+        "verify.verified/1/31"
+    ]);
+    app.rewarded(
+        "add-badge",
+        &badge_fields("12", "verify.verified", "", "Trusted", "#22c55e"),
+        "rewards-badges",
+    )
+    .await
+    .unwrap();
+    assert_eq!(badge_names(&pool, 12, Slot::Zayden).await.unwrap(), [
+        "verify.verified/1/Trusted"
+    ]);
+
+    let refused = app
+        .refused(
+            &member_route("add-milestone"),
+            &milestone_fields("12", "zayden", "counting.counts", "", "30"),
+            "the goal must be a whole number of 1 or more",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        field_error(&refused, "rewards-milestone-add-threshold"),
+        Some("the goal must be a whole number of 1 or more"),
+        "{refused}"
+    );
+
+    app.app.modules.set(12, Slot::Zayden, "verify", false).await.unwrap();
+    let off = app.page(REWARDS).await.unwrap();
+    for text in [HELP, KEPT, r#"<option value="verify.verified">"#] {
+        assert!(!off.contains(text), "{text}: {off}");
+    }
+    assert!(off.contains("Paused: turned off for this server"), "{off}");
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_rewards_page_states_the_servers_own_account_age(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = rewards_harness(pool.clone()).await.unwrap();
+    let queued =
+        "Members who already reached the goal get the role within a few minutes.";
+
+    for (days, wait) in [
+        (1, " Accounts younger than 1 day have to wait."),
+        (30, " Accounts younger than 30 days have to wait."),
+        (0, ""),
+    ] {
+        RewardRules { min_account_days: days, min_member_days: 0 }
+            .save(&pool, 12)
+            .await
+            .unwrap();
+        let page = app.page(REWARDS).await.unwrap();
+        let note = format!(r#"<p class="field-hint">{queued}{wait}</p>"#);
+        assert!(page.contains(&note), "{days}: {page}");
+    }
+
+    app.pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_levels_page_saves_what_activities_pay(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    const SAVE: &str = "/guild/7/levels/save-xp-sources";
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(pool.clone(), |base| base).await.unwrap();
+    app.guild_directory(7);
+    let fields = |voice: &'static str| {
+        let mut fields = vec![("guild", "7")];
+        fields.extend(XpSource::ALL.map(|source| (source.key(), "100")));
+        for field in &mut fields {
+            match field.0 {
+                "voice" => field.1 = voice,
+                "chess" => field.1 = "0",
+                _ => {},
+            }
+        }
+        fields
+    };
+
+    let page = app.page("/guild/7/levels").await.unwrap();
+    for text in [
+        "XP from activities",
+        "Members also earn XP for these. 100 pays the full amount and 0 turns it off. The more someone does in a day, the less each one is worth.",
+        "No-XP channels count for everything except voice time.",
+        "20 XP for each",
+        "2 XP a minute",
+    ] {
+        assert!(page.contains(text), "{text}: {page}");
+    }
+    for source in XpSource::ALL {
+        let id = format!("xp-sources-save-{}", source.key());
+        let input = element(&page, "input", &id).unwrap_or_default();
+        for attr in [r#"type="number""#, r#"min="0""#, r#"max="100""#] {
+            assert!(input.contains(attr), "{id} {attr}: {input}");
+        }
+        assert_eq!(value(&page, &id), Some("100"), "{id}");
+        assert!(page.contains(source.label()), "{}", source.label());
+    }
+
+    for cookie in [None, Some(MEMBER)] {
+        app.post(SAVE, &fields("50"), cookie).await.unwrap();
+    }
+    for bad in ["101", "-1", "1.5", ""] {
+        let reply = app.post_admin(SAVE, &fields(bad)).await.unwrap();
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad:?}");
+        assert_eq!(
+            field_error(&reply.html, "xp-sources-save-voice"),
+            Some("Voice time must be a whole number from 0 to 100"),
+            "{bad:?}: {}",
+            reply.html
+        );
+        assert_eq!(value(&reply.html, "xp-sources-save-voice"), Some(bad));
+        assert_eq!(value(&reply.html, "xp-sources-save-chess"), Some("0"));
+    }
+    let stored = levels::percentages(&pool, 7).await.unwrap();
+    assert!(stored.iter().all(|(_, percent)| *percent == 100), "{stored:?}");
+
+    let saved = app.post_admin(SAVE, &fields("50")).await.unwrap();
+    assert_eq!(saved.status, StatusCode::SEE_OTHER, "{}", saved.html);
+    assert_eq!(saved.location.as_deref(), Some("/guild/7/levels#xp-sources"));
+    for (source, percent) in levels::percentages(&pool, 7).await.unwrap() {
+        let wanted = match source {
+            XpSource::Voice => 50,
+            XpSource::Chess => 0,
+            XpSource::Trivia
+            | XpSource::Arcade
+            | XpSource::Jellyfin
+            | XpSource::Counting
+            | XpSource::Ticket
+            | XpSource::Suggestion => 100,
+        };
+        assert_eq!(percent, wanted, "{source:?}");
+    }
+    let shown = app.follow(&saved).await.unwrap();
+    assert_eq!(
+        bar_flash(&shown.html, "xp-sources"),
+        Some("XP from activities saved."),
+        "{}",
+        shown.html
+    );
+    assert_eq!(bar_flash(&shown.html, "reward-rules"), None);
+    assert_eq!(value(&shown.html, "xp-sources-save-voice"), Some("50"));
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_levels_page_saves_who_can_earn_rewards(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    const SAVE: &str = "/guild/12/levels/save-reward-rules";
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = rewards_harness(pool.clone()).await.unwrap();
+    let fields = |account: &'static str, member: &'static str| {
+        [("guild", "12"), ("min_account_days", account), ("min_member_days", member)]
+    };
+    let stored = || async {
+        let rules = RewardRules::load(&pool, 12).await.unwrap();
+        (rules.min_account_days, rules.min_member_days)
+    };
+
+    let page = app.page("/guild/12/levels").await.unwrap();
+    for text in [
+        "Who can earn rewards",
+        "Keeps throwaway accounts from collecting XP and roles.",
+        "Account age in days",
+        "For XP from activities, winner roles and milestone roles. Coins always need 7 days.",
+        "Days in this server",
+        "Only for XP from activities.",
+    ] {
+        assert!(page.contains(text), "{text}: {page}");
+    }
+    assert_eq!(value(&page, "reward-rules-save-min-account-days"), Some("7"));
+    assert_eq!(value(&page, "reward-rules-save-min-member-days"), Some("0"));
+
+    app.rewarded(
+        "add-milestone",
+        &milestone_fields("12", "zayden", "counting.counts", "10", "30"),
+        "rewards-milestones",
+    )
+    .await
+    .unwrap();
+    let queued = ScheduledTasks::claim_due(
+        &pool,
+        APP_ID.cast_signed(),
+        &[milestones::tasks::SYNC],
+        10,
+    )
+    .await
+    .unwrap();
+    for task in &queued {
+        ScheduledTasks::complete(&pool, task).await.unwrap();
+    }
+    assert!(!app.queued(APP_ID, milestones::tasks::SYNC).await.unwrap());
+
+    for (account, member, field) in [
+        ("366", "0", "min-account-days"),
+        ("-1", "0", "min-account-days"),
+        ("7", "1.5", "min-member-days"),
+        ("7", "", "min-member-days"),
+    ] {
+        let reply = app.post_admin(SAVE, &fields(account, member)).await.unwrap();
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        let id = format!("reward-rules-save-{field}");
+        assert_eq!(
+            field_error(&reply.html, &id),
+            Some("enter a whole number of days from 0 to 365"),
+            "{account:?} {member:?}: {}",
+            reply.html
+        );
+    }
+    app.post(SAVE, &fields("1", "1"), None).await.unwrap();
+    assert_eq!(stored().await, (7, 0));
+
+    let raised = app.post_admin(SAVE, &fields("30", "2")).await.unwrap();
+    assert_eq!(raised.status, StatusCode::SEE_OTHER, "{}", raised.html);
+    assert_eq!(raised.location.as_deref(), Some("/guild/12/levels#reward-rules"));
+    assert_eq!(stored().await, (30, 2));
+    assert!(!app.queued(APP_ID, milestones::tasks::SYNC).await.unwrap());
+
+    let lowered = app.post_admin(SAVE, &fields("0", "2")).await.unwrap();
+    assert_eq!(lowered.status, StatusCode::SEE_OTHER, "{}", lowered.html);
+    assert_eq!(stored().await, (0, 2));
+    assert!(app.queued(APP_ID, milestones::tasks::SYNC).await.unwrap());
+    let shown = app.follow(&lowered).await.unwrap();
+    assert_eq!(
+        bar_flash(&shown.html, "reward-rules"),
+        Some("Reward rules saved."),
+        "{}",
+        shown.html
+    );
 
     app.pool.close().await;
 }

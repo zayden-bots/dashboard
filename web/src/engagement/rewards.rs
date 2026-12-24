@@ -1,8 +1,10 @@
+use contracts::eligibility::RewardRules;
 use contracts::{BoardDef, BoardPeriod, ScopeKind, StatInfo};
 use jiff::civil::Date;
 use leaderboard::podium::{self, MAX_PLACES, NewRule as NewPodiumRule};
 use leaderboard::posts::{self, NewLive};
-use milestones::rules;
+use milestones::badges::{self, GuildBadge, NewBadge};
+use milestones::{BadgeError, rules};
 use topcoat::context::Cx;
 use twilight_model::channel::ChannelType;
 use zayden_app::applications::Slot;
@@ -47,6 +49,14 @@ form_args! {
 }
 
 form_args! {
+    BadgeForm { guild, bot, stat, threshold, name, colour }
+}
+
+form_args! {
+    BadgeRefForm { guild, bot, id }
+}
+
+form_args! {
     PodiumForm { guild, bot, board, channel_id, places, role_id, announce_channel_id }
 }
 
@@ -72,6 +82,14 @@ pub struct ParsedMilestone {
     pub threshold: i64,
     pub role_id: i64,
     pub sticky: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParsedBadge {
+    pub stat: StatInfo,
+    pub threshold: i64,
+    /// 0xRRGGBB.
+    pub colour: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,7 +135,10 @@ pub struct RewardsPage {
     pub pro: bool,
     pub catalog: RewardCatalog,
     pub payouts: &'static [Payout],
+    /// How old an account has to be for this server's rewards.
+    pub min_account_days: i16,
     pub milestones: Vec<rules::Rule>,
+    pub badges: Vec<GuildBadge>,
     pub podium: Vec<PodiumRow>,
     pub live: Vec<posts::LivePost>,
     pub results: Vec<posts::ResultsPost>,
@@ -147,10 +168,10 @@ impl Pause {
 impl RewardsPage {
     /// The goal in words, also for a stat whose module is off.
     #[must_use]
-    pub fn goal(&self, rule: &rules::Rule) -> String {
-        any_stat(&rule.stat).map_or_else(
-            || format!("{} {}", rule.stat, rule.threshold),
-            |stat| stat.describe(rule.threshold),
+    pub fn goal(&self, stat: &str, threshold: i64) -> String {
+        any_stat(stat).map_or_else(
+            || format!("{stat} {threshold}"),
+            |found| found.describe(threshold),
         )
     }
 
@@ -236,6 +257,30 @@ pub fn parse_places(raw: &str) -> Result<i16, EngagementError> {
         .ok_or(EngagementError::RewardPlaces)
 }
 
+/// A `#rrggbb` value, as a colour input sends it.
+pub fn parse_colour(raw: &str) -> Result<i32, EngagementError> {
+    raw.strip_prefix('#')
+        .filter(|hex| hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+        .and_then(|hex| i32::from_str_radix(hex, 16).ok())
+        .ok_or(EngagementError::BadgeColour)
+}
+
+/// The stat and what to reach on it. A yes/no stat takes no number.
+fn parse_goal(
+    stat: &str,
+    threshold: &str,
+    stats: &[StatInfo],
+) -> Result<(StatInfo, i64), EngagementError> {
+    let stat = *stats
+        .iter()
+        .find(|found| found.key == stat)
+        .ok_or(EngagementError::RewardStat)?;
+    let threshold = rules::goal(&stat, parse_threshold(threshold).ok())
+        .ok_or(EngagementError::RewardThreshold)?;
+
+    Ok((stat, threshold))
+}
+
 /// A `<board key>:<all|week|month>` value, for a board of `boards`.
 pub fn parse_board(
     raw: &str,
@@ -257,18 +302,24 @@ pub fn parse_milestone(
     form: &MilestoneForm,
     stats: &[StatInfo],
 ) -> Result<ParsedMilestone, EngagementError> {
-    let stat = *stats
-        .iter()
-        .find(|stat| stat.key == form.stat)
-        .ok_or(EngagementError::RewardStat)?;
+    let (stat, threshold) = parse_goal(&form.stat, &form.threshold, stats)?;
 
     Ok(ParsedMilestone {
         stat,
-        threshold: parse_threshold(&form.threshold)?,
+        threshold,
         role_id: optional_id(&form.role_id, "role")?
             .ok_or(EngagementError::Invalid("role"))?,
         sticky: flag(&form.sticky)?,
     })
+}
+
+pub fn parse_badge(
+    form: &BadgeForm,
+    stats: &[StatInfo],
+) -> Result<ParsedBadge, EngagementError> {
+    let (stat, threshold) = parse_goal(&form.stat, &form.threshold, stats)?;
+
+    Ok(ParsedBadge { stat, threshold, colour: parse_colour(&form.colour)? })
 }
 
 pub fn parse_podium(
@@ -416,7 +467,9 @@ pub async fn load_rewards_page(
             pro: false,
             catalog: RewardCatalog { boards: Vec::new(), stats: Vec::new() },
             payouts: &[],
+            min_account_days: 0,
             milestones: Vec::new(),
+            badges: Vec::new(),
             podium: Vec::new(),
             live: Vec::new(),
             results: Vec::new(),
@@ -438,7 +491,9 @@ pub async fn load_rewards_page(
         pro: is_pro(cx, guild_id).await,
         catalog: reward_catalog(app, guild_id, slot).await?,
         payouts: offered_payouts(app, guild_id, slot).await?,
+        min_account_days: RewardRules::load(pool, guild_id).await?.min_account_days,
         milestones: rules::list(pool, guild_id, slot).await?,
+        badges: badges::list(pool, guild_id, slot).await?,
         podium: podium_rows(cx, guild_id, slot).await?,
         live: posts::live(pool, guild_id, slot).await?,
         results: posts::results(pool, guild_id, slot).await?,
@@ -517,6 +572,51 @@ pub async fn remove_milestone(
 
     let mut conn = db_pool(cx)?.acquire().await?;
     if rules::remove(&mut conn, seat.guild_id, seat.slot, id).await? {
+        Ok(())
+    } else {
+        Err(EngagementError::RewardMissing)
+    }
+}
+
+fn badge_error(error: BadgeError) -> EngagementError {
+    match error {
+        BadgeError::Name => EngagementError::BadgeName,
+        BadgeError::Colour => EngagementError::BadgeColour,
+        BadgeError::Threshold => EngagementError::RewardThreshold,
+        BadgeError::Exists => EngagementError::BadgeExists,
+        BadgeError::Full => EngagementError::BadgesFull,
+        BadgeError::Db(error) => error.into(),
+    }
+}
+
+pub async fn add_badge(cx: &Cx, form: &BadgeForm) -> Result<(), EngagementError> {
+    let seat = resolve_seat(cx, &form.guild, &form.bot).await?;
+    let catalog = reward_catalog(app_state(cx)?, seat.guild_id, seat.slot).await?;
+    let parsed = parse_badge(form, &catalog.stats)?;
+
+    let badge = NewBadge {
+        guild: seat.guild_id,
+        slot: seat.slot,
+        stat: &parsed.stat,
+        threshold: parsed.threshold,
+        name: &form.name,
+        colour: parsed.colour,
+        created_by: current_user_id(cx).await?,
+    };
+    let mut conn = db_pool(cx)?.acquire().await?;
+    badges::add(&mut conn, &badge).await.map_err(badge_error)?;
+
+    Ok(())
+}
+
+pub async fn remove_badge(
+    cx: &Cx,
+    form: &BadgeRefForm,
+) -> Result<(), EngagementError> {
+    let seat = resolve_seat(cx, &form.guild, &form.bot).await?;
+    let id = row_id(&form.id)?;
+
+    if badges::remove(db_pool(cx)?, seat.guild_id, seat.slot, id).await? {
         Ok(())
     } else {
         Err(EngagementError::RewardMissing)

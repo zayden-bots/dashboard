@@ -21,8 +21,10 @@ deadlock-protocol = { workspace = true }
 destiny2 = { workspace = true }
 discover = { workspace = true }
 dotenvy = { workspace = true }
+family = { workspace = true }
 futures-util = { workspace = true, features = ["alloc"] }
 gambling = { workspace = true }
+gold-star = { workspace = true }
 governor = { workspace = true }
 greetings = { workspace = true }
 honeypot = { workspace = true }
@@ -37,6 +39,7 @@ moka = { workspace = true, features = ["future"] }
 oauth2 = { workspace = true }
 party = { workspace = true }
 patreon = { workspace = true }
+profile = { workspace = true }
 rand = { workspace = true, features = ["thread_rng"] }
 reaction-roles = { workspace = true }
 reqwest = { workspace = true }
@@ -75,6 +78,7 @@ tracing-subscriber = { workspace = true, features = ["ansi", "fmt", "json"] }
 twilight-http = { workspace = true }
 twilight-model = { workspace = true }
 url = { workspace = true }
+verify = { workspace = true }
 youtube = { workspace = true }
 zayden-core = { workspace = true }
 zayden-app = { workspace = true }

@@ -7,13 +7,14 @@ use topcoat::view::{View, component, view};
 use super::PRIVACY_TITLE;
 use super::legal::{contact_email, legal_document};
 
-const UPDATED: &str = "26 September 2026";
+const UPDATED: &str = "23 December 2026";
 
 const DESCRIPTION: &str = "What data Zayden and its dashboard collect, why, how long it is kept, and how to have it removed.";
 
 const CONTENTS: &[(&str, &str)] = &[
     ("discord", "Information from Discord"),
     ("features", "Data stored by each feature"),
+    ("visibility", "What others can see"),
     ("ai", "AI features"),
     ("payments", "Payments and entitlements"),
     ("patreon", "Patreon connection"),
@@ -38,6 +39,7 @@ pub(crate) async fn privacy(cx: &Cx) -> Result<impl View> {
             legal_contents(entries: CONTENTS)
             discord_data()
             feature_data()
+            visibility()
             ai_features()
             payments()
             patreon()
@@ -153,9 +155,33 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
                     "server. The count is kept, not the messages."
                 </li>
                 <li>
+                    <strong>"XP from activities: "</strong>
+                    "so that each activity, such as a trivia answer, a game, a solved "
+                    "ticket or an accepted suggestion, pays only once, a record of your "
+                    "user ID, which activity it was and when. Zayden also counts how "
+                    "many of each kind you did that day."
+                </li>
+                <li>
+                    <strong>"Voice time: "</strong>
+                    "in servers that use levels, how many minutes you spend in voice "
+                    "channels with at least one other person. Time while deafened or in "
+                    "the server's AFK channel is not counted. Who is in which channel is "
+                    "held in memory only, and Zayden never listens to or records voice."
+                </li>
+                <li>
+                    <strong>"Leaderboards and rewards: "</strong>
+                    "your totals for games and activities by week, by month and "
+                    "overall, the boards you won, and the reward roles Zayden gave you."
+                </li>
+                <li>
                     <strong>"Economy and games: "</strong>
                     "coin and gem balances, inventory, active items, goals, mining "
                     "progress, game statistics and daily or gift cooldowns."
+                </li>
+                <li>
+                    <strong>"Daily chess: "</strong>
+                    "how many tries you used on each puzzle, whether and when you solved "
+                    "it, and whether you looked at the solution first."
                 </li>
                 <li>
                     <strong>"Gold stars and bingo: "</strong>
@@ -215,6 +241,49 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
                 <li>
                     <strong>"Verification and roles: "</strong>
                     "the verified role and other role settings."
+                </li>
+            </ul>
+        </section>
+    })
+}
+
+#[component]
+async fn visibility(cx: &Cx) -> Result<impl View> {
+    Ok(view! {
+        <section id="visibility">
+            <h2>"What others can see"</h2>
+            <p>
+                "Zayden shows some of this data to other members, and you choose what. "
+                "Use "
+                <code>"/me privacy"</code>
+                " in Discord or the "
+                <a href="/account/privacy">"privacy settings"</a>
+                " on the dashboard. Your choices apply in every server and to Zayden's "
+                "sibling bots. We store each setting you change and when you changed it."
+            </p>
+            <ul>
+                <li>
+                    <strong>"Profile card: "</strong>
+                    "anyone in a server with you can open your card there. It shows your "
+                    "level, casino balance, counting, arcade and trivia scores, gold "
+                    "stars, family, badges and leaderboard wins unless you turn them "
+                    "off. Your watch streak, Deadlock rank and linked accounts stay "
+                    "hidden unless you turn them on."
+                </li>
+                <li>
+                    <strong>"Leaderboards: "</strong>
+                    "your name is shown next to your place, and some boards cover every "
+                    "server Zayden is in. If you turn this off you keep your place but "
+                    "appear as \"Hidden member\"."
+                </li>
+                <li>
+                    <strong>"Direct messages: "</strong>
+                    "Zayden sends you counting notices, group reminders and voice "
+                    "invites unless you turn them off."
+                </li>
+                <li>
+                    <strong>"Trivia about what you watch: "</strong>
+                    "off unless you turn it on, as described under Jellyfin and Watch."
                 </li>
             </ul>
         </section>
@@ -441,8 +510,7 @@ async fn jellyfin_watch(cx: &Cx) -> Result<impl View> {
                 <li>
                     <strong>"Linked accounts: "</strong>
                     "your Discord ID with your Jellyfin user ID and username, your "
-                    "Jellyseerr user ID, whether your watch streak is public (it is "
-                    "private by default), and any Letterboxd or Serializd username you "
+                    "Jellyseerr user ID, and any Letterboxd or Serializd username you "
                     "add. Unlinking deletes the link."
                 </li>
                 <li>
@@ -457,7 +525,15 @@ async fn jellyfin_watch(cx: &Cx) -> Result<impl View> {
                 <li>
                     <strong>"Playback stats: "</strong>
                     "seconds watched and items played per day, read from the Jellyfin "
-                    "server, for streaks and statistics."
+                    "server, for streaks and statistics. Your streak is private unless "
+                    "you share it."
+                </li>
+                <li>
+                    <strong>"Trivia about what you watch: "</strong>
+                    "only if you turn it on. Trivia in your servers may then ask which "
+                    "film or show you watched most recently, with your name in the "
+                    "question and the title as the answer. Turning it off stops new "
+                    "questions; ones already asked stay in that server's trivia history."
                 </li>
                 <li>
                     <strong>"Letterboxd and Serializd: "</strong>
@@ -583,6 +659,11 @@ async fn retention(cx: &Cx) -> Result<impl View> {
                 </li>
                 <li>"The cached server list lasts about a minute."</li>
                 <li>
+                    "The record that an activity was already counted is deleted after "
+                    "90 days. Your count of a day's activities is deleted the next time "
+                    "you earn XP from an activity on a later day."
+                </li>
+                <li>
                     "The Google access token is revoked and discarded at connect time."
                 </li>
                 <li>
@@ -606,9 +687,9 @@ async fn retention(cx: &Cx) -> Result<impl View> {
                 <li>
                     "Everything else is kept until deletion is requested. This "
                     "includes data that belongs to you rather than to a server, such "
-                    "as economy balances and linked accounts, and looking-for-group "
-                    "posts and temporary voice channel records, which are not linked "
-                    "to a server in our database."
+                    "as economy balances, linked accounts and privacy settings, and "
+                    "looking-for-group posts and temporary voice channel records, which "
+                    "are not linked to a server in our database."
                 </li>
             </ul>
         </section>
@@ -631,8 +712,8 @@ async fn rights(cx: &Cx) -> Result<impl View> {
                     "AI replies off, and change settings from the dashboard at any time."
                 </li>
                 <li>
-                    "You can unlink your Jellyfin account, make your watch streak "
-                    "private, and log out of the dashboard yourself."
+                    "You can choose what others see, unlink your Jellyfin account and "
+                    "log out of the dashboard yourself."
                 </li>
                 <li>
                     "Depending on where you live you may have further rights, such as "

@@ -199,6 +199,7 @@ fn counting_error(error: CountingError) -> EngagementError {
         | CountingError::Contract(_)
         | CountingError::Role(RoleError::Discord(_) | RoleError::Db(_))
         | CountingError::GuildOnly
+        | CountingError::CountsPrivate
         | CountingError::NotManager
         | CountingError::MissingOption(_)
         | CountingError::NoCountingChannels

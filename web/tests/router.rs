@@ -11,7 +11,7 @@ use topcoat::router::request::Request;
 use topcoat::router::response::Response;
 use topcoat::router::{Body, Method, Router, StatusCode, header, page};
 use topcoat::view::{View, view};
-use web::app::account::ACCOUNT_TITLE;
+use web::app::account::{ACCOUNT_PRIVACY_TITLE, ACCOUNT_TITLE};
 use web::app::admin::d2::loadouts::editor::{EDITOR_TITLE, NEW_LOADOUT_TITLE};
 use web::app::admin::{LOADOUTS_TITLE, SERVERS_TITLE, STATUS_TITLE};
 use web::app::guild::guild_id::engagement::{
@@ -56,6 +56,7 @@ const PAGE_TITLES: &[(&str, &str)] = &[
     ("/guild/{guild_id}", OVERVIEW_TITLE),
     ("/upgrade", UPGRADE_TITLE),
     ("/account", ACCOUNT_TITLE),
+    ("/account/privacy", ACCOUNT_PRIVACY_TITLE),
     ("/guild/{guild_id}/levels", LEVELS_TITLE),
     ("/guild/{guild_id}/leaderboards", LEADERBOARDS_TITLE),
     ("/guild/{guild_id}/reaction-roles", REACTION_ROLES_TITLE),

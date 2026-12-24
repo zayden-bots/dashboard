@@ -1,11 +1,14 @@
-use topcoat::{
-    Result,
-    context::Cx,
-    view::{Attributes, StaticClass, View, class, component, view},
-};
+#![expect(
+    unreachable_pub,
+    reason = "#[component] re-emits each fn inside its `Component::render` impl, where `pub` cannot be reached; the marker struct the macro emits carries the real, public visibility"
+)]
 
-/// Classes for the native progress track and fill. Indeterminate animation depends on
-/// the browser and may appear as an empty track.
+use topcoat::Result;
+use topcoat::context::Cx;
+use topcoat::view::{Attributes, StaticClass, View, class, component, view};
+
+/// Classes for the native progress track and fill. Indeterminate animation depends
+/// on the browser and may appear as an empty track.
 const PROGRESS: StaticClass = class!(
     "h-2 w-full appearance-none overflow-hidden rounded-full",
     "bg-foreground/10 [&::-webkit-progress-bar]:bg-transparent",
@@ -17,11 +20,12 @@ const PROGRESS: StaticClass = class!(
 /// A native progress bar.
 ///
 /// `value` is the completed amount out of `max`, which defaults to 100. Omit `value`
-/// when the total work is unknown. The indeterminate appearance depends on the browser.
+/// when the total work is unknown. The indeterminate appearance depends on the
+/// browser.
 ///
-/// `attrs` are forwarded to the `<progress>`, with extra classes added to its classes.
-/// Give it an accessible label through `aria-label` or an associated label element. The
-/// bar fills its container by default.
+/// `attrs` are forwarded to the `<progress>`, with extra classes added to its
+/// classes. Give it an accessible label through `aria-label` or an associated label
+/// element. The bar fills its container by default.
 ///
 /// ```ignore
 /// view! {

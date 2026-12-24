@@ -49,7 +49,7 @@ enum LinkState {
     Enter,
     Invalid(&'static str),
     Limited(u32),
-    Confirm(PendingRequest),
+    Confirm(Box<PendingRequest>),
     Failed,
 }
 
@@ -115,7 +115,7 @@ async fn resolve(
         LinkState::Invalid(
             "That code is invalid or has expired. Start sign-in again in the app.",
         ),
-        LinkState::Confirm,
+        |request| LinkState::Confirm(Box::new(request)),
     ))
 }
 

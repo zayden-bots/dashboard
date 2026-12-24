@@ -561,6 +561,34 @@ async fn two_bots_running_levels_get_a_warning(
     pool.close().await;
 }
 
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn games_on_a_bot_without_levels_get_a_note(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    const TITLE: &str = "Some games earn no XP";
+    let pool = test_pool(options, connect).await.unwrap();
+    both_bots(&pool).await.unwrap();
+    offer(&pool, 1, &["levels"]).await.unwrap();
+    offer(&pool, 3, &["party"]).await.unwrap();
+    let app = harness(&pool, Some(3)).await.unwrap();
+
+    let html = app.page("/guild/7").await.unwrap();
+    assert!(html.contains(TITLE), "{html}");
+    assert!(
+        html.contains(
+            "Games played with Maria earn no XP here, because levels run on Zayden."
+        ),
+        "{html}"
+    );
+
+    app.app.modules.set(7, Slot::Maria, "party", false).await.unwrap();
+    let off = app.page("/guild/7").await.unwrap();
+    assert!(!off.contains(TITLE), "{off}");
+
+    pool.close().await;
+}
+
 fn checkbox_checked(html: &str, id: &str) -> Option<bool> {
     let needle = format!(r#"id="{id}""#);
     let (before, after) = html.split_once(&needle)?;

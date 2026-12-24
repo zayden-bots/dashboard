@@ -102,7 +102,9 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         | EngagementError::DuplicateField(name) => Some(name.as_str()),
         EngagementError::MissingField(name)
         | EngagementError::CountingNumber(name)
-        | EngagementError::RewardTextChannel(name) => Some(*name),
+        | EngagementError::RewardTextChannel(name)
+        | EngagementError::RewardDays(name) => Some(*name),
+        EngagementError::XpPercent(source) => Some(source.key()),
         EngagementError::Invalid("channel id")
         | EngagementError::ChannelAlreadyListed
         | EngagementError::ChannelListFull(_)
@@ -143,6 +145,8 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         EngagementError::RewardBoard | EngagementError::RewardPro => Some("board"),
         EngagementError::RewardShape => Some("scope"),
         EngagementError::RewardPlaces => Some("places"),
+        EngagementError::BadgeName | EngagementError::BadgeExists => Some("name"),
+        EngagementError::BadgeColour => Some("colour"),
         EngagementError::RewardAllTime => Some("announce_channel_id"),
         EngagementError::CountingWebhookPro
         | EngagementError::CountingWebhookPermission
@@ -189,6 +193,7 @@ fn field_of(error: &EngagementError) -> Option<&str> {
         | EngagementError::RewardExists
         | EngagementError::RewardFull(_)
         | EngagementError::RewardMissing
+        | EngagementError::BadgesFull
         | EngagementError::CountingFilterMissing
         | EngagementError::CountingUnlockDenied
         | EngagementError::GuildMismatch => None,

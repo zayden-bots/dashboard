@@ -1,8 +1,11 @@
-use topcoat::{
-    Result,
-    context::Cx,
-    view::{Attributes, StaticClass, View, class, component, view},
-};
+#![expect(
+    unreachable_pub,
+    reason = "#[component] re-emits each fn inside its `Component::render` impl, where `pub` cannot be reached; the marker struct the macro emits carries the real, public visibility"
+)]
+
+use topcoat::Result;
+use topcoat::context::Cx;
+use topcoat::view::{Attributes, StaticClass, View, class, component, view};
 
 /// Classes for the checkbox input that forms the switch track.
 const SWITCH: StaticClass = class!(
@@ -12,8 +15,8 @@ const SWITCH: StaticClass = class!(
     "focus-visible:ring-offset-background disabled:pointer-events-none",
 );
 
-/// Classes that position the thumb at either end of the track according to the checked
-/// state.
+/// Classes that position the thumb at either end of the track according to the
+/// checked state.
 const THUMB: StaticClass = class!(
     "pointer-events-none absolute top-1/2 left-0.5 size-3.5 -translate-y-1/2",
     "rounded-full bg-background shadow-xs transition-transform peer-checked:translate-x-3.5",

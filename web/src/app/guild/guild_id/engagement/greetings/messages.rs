@@ -1,4 +1,4 @@
-use greetings::MAX_MESSAGE_LEN;
+use greetings::{MAX_MESSAGE_LEN, VARIABLES};
 use topcoat::Result;
 use topcoat::context::Cx;
 use topcoat::view::{View, ViewExt, component, view};
@@ -9,14 +9,6 @@ use crate::app::guild::guild_id::engagement::state::PageState;
 use crate::components::field_row::{form_summary, text_row};
 use crate::components::placeholder_legend::placeholder_legend;
 use crate::components::save_bar::save_bar;
-
-const LEGEND: &[(&str, &str)] = &[
-    (
-        "{user}",
-        "mentions the person being greeted, or the sender when the command is run without a user.",
-    ),
-    ("{author}", "mentions whoever ran the command."),
-];
 
 #[component]
 pub(super) async fn messages_section(
@@ -64,7 +56,7 @@ pub(super) async fn messages_section(
                     help: Some(&help),
                     error: sent.error("night_message")
                 )
-                placeholder_legend(entries: LEGEND)
+                placeholder_legend(entries: VARIABLES)
                 save_bar(notice: state.notice_for(MESSAGES))
             </form>
         </section>

@@ -27,10 +27,14 @@ use crate::flash::{Flash, FlashKind, set_in as set_flash, take as take_flash};
 use crate::guild::dto::ModuleView;
 use crate::guild::modules::{
     ModuleToggleForm,
+    NoXp,
     Overlap,
+    RunningBot,
     list_guild_modules,
-    passive_overlaps,
+    overlaps,
+    running_bots,
     set_module_enabled,
+    without_xp,
 };
 use crate::guild::seat::{self, SeatView};
 use crate::guild::{GuildError, list_manageable_guilds};
@@ -195,6 +199,7 @@ enum Loaded {
         current: Seat,
         modules: Vec<ModuleView>,
         overlaps: Vec<Overlap>,
+        no_xp: Option<NoXp>,
     },
     Problem {
         title: String,
@@ -206,12 +211,13 @@ enum Loaded {
 async fn load(cx: &Cx, guild_id: &str, slot: Seat) -> Result<Loaded> {
     let error = match list_guild_modules(cx, guild_id, slot).await {
         Ok(modules) => match loaded_seats(cx, guild_id).await {
-            Ok((seats, overlaps)) => {
+            Ok((seats, running)) => {
                 return Ok(Loaded::Modules {
                     seats,
                     current: slot,
                     modules,
-                    overlaps,
+                    overlaps: overlaps(&running),
+                    no_xp: without_xp(&running),
                 });
             },
             Err(error) => error,
@@ -277,17 +283,17 @@ async fn load(cx: &Cx, guild_id: &str, slot: Seat) -> Result<Loaded> {
 async fn loaded_seats(
     cx: &Cx,
     guild_id: &str,
-) -> std::result::Result<(Vec<SeatView>, Vec<Overlap>), GuildError> {
+) -> std::result::Result<(Vec<SeatView>, Vec<RunningBot>), GuildError> {
     let app = app_state(cx)?;
     let id =
         guild_id.parse::<u64>().ok().ok_or(AuthError::InvalidGuildId)?.cast_signed();
     let seats = seat::seats(app, id).await?;
-    let overlaps = passive_overlaps(app, id).await.unwrap_or_else(|error| {
-        tracing::warn!(%error, "couldn't check for duplicate passive modules");
+    let running = running_bots(app, id).await.unwrap_or_else(|error| {
+        tracing::warn!(%error, "couldn't check what each bot runs");
         Vec::new()
     });
 
-    Ok((seats, overlaps))
+    Ok((seats, running))
 }
 
 fn join_names(names: &[String]) -> String {
@@ -336,7 +342,7 @@ async fn overview(
                     message: &message,
                     actions: &actions
                 ),
-                Loaded::Modules { seats, current, modules, overlaps } => {
+                Loaded::Modules { seats, current, modules, overlaps, no_xp } => {
                     <div class="page-header">
                         <div>
                             <h1>"Overview"</h1>
@@ -359,6 +365,7 @@ async fn overview(
                     bot_tabs(guild_id: guild_id, seats: &seats, current: current)
                     absent_alert(guild_id: guild_id, seats: &seats, current: current)
                     overlap_alert(overlaps: &overlaps)
+                    no_xp_alert(no_xp: no_xp.as_ref())
                     flash(notice: notice.filter(|notice| notice.section.is_none()))
                     rack(
                         guild_id: guild_id,
@@ -471,6 +478,27 @@ async fn overlap_alert(cx: &Cx, overlaps: &[Overlap]) -> Result<impl View> {
                         <p class="m-0">(line.as_str())</p>
                     }
                 )
+            )
+        }
+    }
+    .boxed())
+}
+
+#[component]
+async fn no_xp_alert(cx: &Cx, no_xp: Option<&NoXp>) -> Result<impl View> {
+    let line = no_xp.map(|found| {
+        format!(
+            "Games played with {} earn no XP here, because levels run on {}.",
+            join_names(&found.games),
+            join_names(&found.levels)
+        )
+    });
+
+    Ok(view! {
+        if let Some(line) = line.as_deref() {
+            alert(
+                alert_title("Some games earn no XP")
+                alert_description(<p class="m-0">(line)</p>)
             )
         }
     }

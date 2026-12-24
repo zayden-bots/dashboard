@@ -30,6 +30,7 @@ fn discover_error(error: DiscoverError) -> EngagementError {
         DiscoverError::InvalidHour => EngagementError::ChessHour,
         other @ (DiscoverError::Database(_)
         | DiscoverError::Discord(_)
+        | DiscoverError::Contract(_)
         | DiscoverError::Render(_)
         | DiscoverError::Fetch { .. }
         | DiscoverError::GuildOnly

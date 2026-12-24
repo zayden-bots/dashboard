@@ -4,11 +4,20 @@ use contracts::{BoardDef, BoardPeriod, BoardProvider, ScopeKind, StatInfo, Unit}
 use counting::CountingBoards;
 use counting::state::CountingState;
 use gambling::GamblingBoards;
+use levels::XpSource;
 use party::PARTY_BOARDS;
 use web::app::guild::guild_id::engagement::reward_actions;
 use web::engagement::EngagementError;
 use web::engagement::boards::Payout;
+use web::engagement::levels::{
+    RewardRulesForm,
+    XpSourcesForm,
+    parse_percentages,
+    parse_reward_rules,
+};
 use web::engagement::rewards::{
+    BadgeForm,
+    BadgeRefForm,
     LiveForm,
     MAX_THRESHOLD,
     MilestoneForm,
@@ -17,7 +26,9 @@ use web::engagement::rewards::{
     PodiumRefForm,
     PostRefForm,
     ResultsForm,
+    parse_badge,
     parse_board,
+    parse_colour,
     parse_live,
     parse_milestone,
     parse_places,
@@ -47,6 +58,15 @@ const STATS: &[StatInfo] = &[StatInfo {
     label: "Counts",
     prefix: "",
     suffix: " counts",
+    flag: false,
+}];
+
+const VERIFIED: &[StatInfo] = &[StatInfo {
+    key: "verify.verified",
+    label: "Verified",
+    prefix: "",
+    suffix: "",
+    flag: true,
 }];
 
 fn catalog() -> Vec<(&'static str, &'static BoardDef)> {
@@ -119,6 +139,17 @@ fn every_form_reads_its_fields() {
         ("counting.counts", "100", "false")
     );
 
+    let form = BadgeForm::from_pairs(pairs(&[
+        ("guild", "7"),
+        ("bot", "zayden"),
+        ("stat", "counting.counts"),
+        ("threshold", "100"),
+        ("name", "Counter"),
+        ("colour", "#f59e0b"),
+    ]))
+    .unwrap();
+    assert_eq!((form.name.as_str(), form.colour.as_str()), ("Counter", "#f59e0b"));
+
     let form = PodiumForm::from_pairs(pairs(&[
         ("guild", "7"),
         ("bot", "zayden"),
@@ -156,6 +187,7 @@ fn every_form_reads_its_fields() {
 
     let row = [("guild", "7"), ("bot", "zayden"), ("id", "4")];
     assert_eq!(MilestoneRefForm::from_pairs(pairs(&row)).unwrap().id, "4");
+    assert_eq!(BadgeRefForm::from_pairs(pairs(&row)).unwrap().id, "4");
     assert_eq!(PodiumRefForm::from_pairs(pairs(&row)).unwrap().id, "4");
     assert_eq!(PostRefForm::from_pairs(pairs(&row)).unwrap().id, "4");
 }
@@ -399,10 +431,135 @@ fn reward_action_names_are_the_page_addresses() {
     assert_eq!(reward_actions(), [
         "add-milestone",
         "remove-milestone",
+        "add-badge",
+        "remove-badge",
         "add-podium",
         "remove-podium",
         "add-live",
         "remove-live",
         "save-results",
     ]);
+}
+
+#[test]
+fn a_yes_or_no_goal_takes_any_number_and_saves_one() {
+    for threshold in ["", "0", "7", "abc"] {
+        let form = milestone("verify.verified", threshold, "30");
+        let parsed = parse_milestone(&form, VERIFIED).unwrap();
+        assert_eq!(parsed.threshold, 1, "{threshold:?}");
+    }
+    assert_eq!(
+        parse_milestone(&milestone("counting.counts", "", "30"), STATS),
+        Err(EngagementError::RewardThreshold)
+    );
+}
+
+#[test]
+fn a_badge_needs_a_stat_of_the_catalog_a_goal_and_a_colour() {
+    let badge = |stat: &str, threshold: &str, colour: &str| BadgeForm {
+        stat: stat.to_owned(),
+        threshold: threshold.to_owned(),
+        colour: colour.to_owned(),
+        ..BadgeForm::default()
+    };
+    let read = |form: BadgeForm, stats: &[StatInfo]| {
+        parse_badge(&form, stats)
+            .map(|parsed| (parsed.stat.key, parsed.threshold, parsed.colour))
+    };
+
+    assert_eq!(
+        read(badge("counting.counts", "100", "#f59e0b"), STATS),
+        Ok(("counting.counts", 100, 0x00f5_9e0b))
+    );
+    assert_eq!(
+        read(badge("verify.verified", "", "#000000"), VERIFIED),
+        Ok(("verify.verified", 1, 0))
+    );
+    for (form, error) in [
+        (badge("levels.level", "1", "#000000"), EngagementError::RewardStat),
+        (badge("counting.counts", "0", "#000000"), EngagementError::RewardThreshold),
+        (badge("counting.counts", "1", "red"), EngagementError::BadgeColour),
+    ] {
+        assert_eq!(parse_badge(&form, STATS), Err(error), "{form:?}");
+    }
+}
+
+#[test]
+fn a_colour_is_a_hash_and_six_hex_digits() {
+    assert_eq!(parse_colour("#f59e0b"), Ok(0x00f5_9e0b));
+    assert_eq!(parse_colour("#FFFFFF"), Ok(0x00ff_ffff));
+    for bad in [
+        "", "#", "f59e0b", "#f59e0", "#f59e0bb", "#f59e0g", "#+f59e0", "#-00001",
+        " #f59e0b", "#f59e0b;", "red",
+    ] {
+        assert_eq!(parse_colour(bad), Err(EngagementError::BadgeColour), "{bad:?}");
+    }
+}
+
+fn source_fields(value: impl Fn(usize) -> String) -> Vec<(String, String)> {
+    let mut pairs = vec![("guild".to_owned(), "7".to_owned())];
+    pairs.extend(
+        XpSource::ALL
+            .iter()
+            .enumerate()
+            .map(|(index, source)| (source.key().to_owned(), value(index))),
+    );
+    pairs
+}
+
+#[test]
+fn the_xp_sources_form_has_exactly_one_field_per_source() {
+    let form =
+        XpSourcesForm::from_pairs(source_fields(|index| index.to_string())).unwrap();
+
+    for (index, source) in XpSource::ALL.into_iter().enumerate() {
+        assert_eq!(form.value(source), index.to_string(), "{source:?}");
+    }
+    let parsed = parse_percentages(&form).unwrap();
+    assert_eq!(parsed.len(), XpSource::ALL.len());
+    assert!(parsed.iter().zip(XpSource::ALL).all(|(row, source)| row.0 == source));
+}
+
+#[test]
+fn a_percentage_is_a_whole_number_from_0_to_100() {
+    for good in ["0", "100", " 50 "] {
+        let form = XpSourcesForm::from_pairs(source_fields(|_| good.to_owned()));
+        assert!(parse_percentages(&form.unwrap()).is_ok(), "{good:?}");
+    }
+    for bad in ["101", "-1", "1.5", "ten", "", "99999999"] {
+        let form = XpSourcesForm::from_pairs(source_fields(|index| {
+            if index == 3 { bad.to_owned() } else { "100".to_owned() }
+        }));
+        assert_eq!(
+            parse_percentages(&form.unwrap()),
+            Err(EngagementError::XpPercent(XpSource::Chess)),
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
+fn reward_rule_days_are_whole_numbers_from_0_to_365() {
+    let rules = |account: &str, member: &str| {
+        parse_reward_rules(&RewardRulesForm {
+            guild: "7".to_owned(),
+            min_account_days: account.to_owned(),
+            min_member_days: member.to_owned(),
+        })
+        .map(|rules| (rules.min_account_days, rules.min_member_days))
+    };
+
+    assert_eq!(rules("0", "365"), Ok((0, 365)));
+    for bad in ["366", "-1", "1.5", ""] {
+        assert_eq!(
+            rules(bad, "0"),
+            Err(EngagementError::RewardDays("min_account_days")),
+            "{bad:?}"
+        );
+        assert_eq!(
+            rules("0", bad),
+            Err(EngagementError::RewardDays("min_member_days")),
+            "{bad:?}"
+        );
+    }
 }

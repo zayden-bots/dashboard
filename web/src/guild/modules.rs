@@ -119,23 +119,45 @@ pub async fn list_guild_modules(
         .collect())
 }
 
+/// A bot serving the server, and the modules it runs there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunningBot {
+    pub name: String,
+    pub on: Vec<String>,
+}
+
+impl RunningBot {
+    fn runs(&self, module: &str) -> bool {
+        self.on.iter().any(|id| id == module)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Overlap {
     pub module: &'static str,
     pub bots: Vec<String>,
 }
 
-pub async fn passive_overlaps(
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoXp {
+    /// Run games but not levels.
+    pub games: Vec<String>,
+    pub levels: Vec<String>,
+}
+
+const XP_GAMES: &[&str] = &["arcade", "counting", "discover", "jellyfin", "party"];
+
+/// The bots serving the server, in slot order.
+pub async fn running_bots(
     app: &AppState,
     guild_id: i64,
-) -> Result<Vec<Overlap>, GuildError> {
-    let mut running: Vec<Vec<String>> = vec![Vec::new(); PASSIVE_MODULES.len()];
-
+) -> Result<Vec<RunningBot>, GuildError> {
     let mut profiles = seat::trusted_in_guild(app, guild_id).await?;
     profiles.sort_by_key(|profile| {
         Slot::ALL.iter().position(|slot| *slot == profile.slot)
     });
 
+    let mut bots = Vec::new();
     for profile in profiles {
         let serving =
             app.serving.fetch(guild_id, profile.slot).await.map_err(server_err)?;
@@ -144,31 +166,56 @@ pub async fn passive_overlaps(
         }) {
             continue;
         }
-        let offered = ApplicationModules::list(&app.db, profile.application_id)
+        let mut on = ApplicationModules::list(&app.db, profile.application_id)
             .await
             .map_err(server_err)?;
-        if offered.is_empty() {
+        if on.is_empty() {
             continue;
         }
         let states =
             app.modules.states(guild_id, profile.slot).await.map_err(server_err)?;
-
-        for (passive, bots) in PASSIVE_MODULES.iter().zip(&mut running) {
-            let switched_off = modules::find(passive.id)
+        on.retain(|id| {
+            let switched_off = modules::find(id)
                 .is_some_and(|def| def.backing == Backing::Commands)
-                && states.get(passive.id) == Some(&false);
-            if offered.iter().any(|id| id == passive.id) && !switched_off {
-                bots.push(profile.name.clone());
-            }
-        }
+                && states.get(id) == Some(&false);
+            !switched_off
+        });
+
+        bots.push(RunningBot { name: profile.name, on });
     }
 
-    Ok(PASSIVE_MODULES
+    Ok(bots)
+}
+
+fn names_where(
+    bots: &[RunningBot],
+    keep: impl Fn(&RunningBot) -> bool,
+) -> Vec<String> {
+    bots.iter().filter(|bot| keep(bot)).map(|bot| bot.name.clone()).collect()
+}
+
+/// Passive modules that more than one bot runs.
+#[must_use]
+pub fn overlaps(running: &[RunningBot]) -> Vec<Overlap> {
+    PASSIVE_MODULES
         .iter()
-        .zip(running)
-        .filter(|(_, bots)| bots.len() >= 2)
-        .map(|(passive, bots)| Overlap { module: passive.label, bots })
-        .collect())
+        .map(|passive| Overlap {
+            module: passive.label,
+            bots: names_where(running, |bot| bot.runs(passive.id)),
+        })
+        .filter(|overlap| overlap.bots.len() >= 2)
+        .collect()
+}
+
+/// Games on a bot without levels earn nothing while another bot has levels.
+#[must_use]
+pub fn without_xp(running: &[RunningBot]) -> Option<NoXp> {
+    let levels = names_where(running, |bot| bot.runs("levels"));
+    let games = names_where(running, |bot| {
+        !bot.runs("levels") && XP_GAMES.iter().any(|game| bot.runs(game))
+    });
+
+    (!levels.is_empty() && !games.is_empty()).then_some(NoXp { games, levels })
 }
 
 async fn set_settings_enabled(

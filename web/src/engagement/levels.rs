@@ -1,4 +1,7 @@
+use contracts::eligibility::RewardRules;
+use levels::XpSource;
 use topcoat::context::Cx;
+use zayden_app::parents::ensure_guild;
 
 use super::error::EngagementError;
 use super::form::form_args;
@@ -11,8 +14,75 @@ use crate::auth::{
     list_guild_channels,
 };
 
+const MAX_PERCENT: i16 = 100;
+const MAX_DAYS: i16 = 365;
+
 form_args! {
     BlockedChannelForm { guild, channel_id }
+}
+
+form_args! {
+    XpSourcesForm {
+        guild,
+        trivia,
+        arcade,
+        jellyfin,
+        chess,
+        counting,
+        voice,
+        ticket,
+        suggestion,
+    }
+}
+
+form_args! {
+    RewardRulesForm { guild, min_account_days, min_member_days }
+}
+
+impl XpSourcesForm {
+    #[must_use]
+    pub fn value(&self, source: XpSource) -> &str {
+        match source {
+            XpSource::Trivia => &self.trivia,
+            XpSource::Arcade => &self.arcade,
+            XpSource::Jellyfin => &self.jellyfin,
+            XpSource::Chess => &self.chess,
+            XpSource::Counting => &self.counting,
+            XpSource::Voice => &self.voice,
+            XpSource::Ticket => &self.ticket,
+            XpSource::Suggestion => &self.suggestion,
+        }
+    }
+}
+
+fn parse_within(raw: &str, max: i16) -> Option<i16> {
+    raw.trim().parse::<i16>().ok().filter(|value| (0..=max).contains(value))
+}
+
+pub fn parse_percentages(
+    form: &XpSourcesForm,
+) -> Result<Vec<(XpSource, i16)>, EngagementError> {
+    XpSource::ALL
+        .into_iter()
+        .map(|source| {
+            parse_within(form.value(source), MAX_PERCENT)
+                .map(|percent| (source, percent))
+                .ok_or(EngagementError::XpPercent(source))
+        })
+        .collect()
+}
+
+pub fn parse_reward_rules(
+    form: &RewardRulesForm,
+) -> Result<RewardRules, EngagementError> {
+    let days = |raw: &str, field| {
+        parse_within(raw, MAX_DAYS).ok_or(EngagementError::RewardDays(field))
+    };
+
+    Ok(RewardRules {
+        min_account_days: days(&form.min_account_days, "min_account_days")?,
+        min_member_days: days(&form.min_member_days, "min_member_days")?,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,4 +150,53 @@ pub async fn remove_blocked_channel(
     } else {
         Err(EngagementError::BlockedChannelMissing)
     }
+}
+
+pub async fn load_xp_sources(
+    cx: &Cx,
+    guild: &str,
+) -> Result<Vec<(XpSource, i16)>, EngagementError> {
+    let guild_id = admin_guild_id(cx, guild).await?;
+
+    Ok(levels::percentages(db_pool(cx)?, guild_id).await?)
+}
+
+pub async fn save_xp_sources(
+    cx: &Cx,
+    form: &XpSourcesForm,
+) -> Result<(), EngagementError> {
+    let guild_id = admin_guild_id(cx, &form.guild).await?;
+    let rows = parse_percentages(form)?;
+    let mut conn = db_pool(cx)?.acquire().await?;
+    levels::save_percentages(&mut conn, guild_id, &rows).await?;
+
+    Ok(())
+}
+
+pub async fn load_reward_rules(
+    cx: &Cx,
+    guild: &str,
+) -> Result<RewardRules, EngagementError> {
+    let guild_id = admin_guild_id(cx, guild).await?;
+
+    Ok(RewardRules::load(db_pool(cx)?, guild_id).await?)
+}
+
+pub async fn save_reward_rules(
+    cx: &Cx,
+    form: &RewardRulesForm,
+) -> Result<(), EngagementError> {
+    let guild_id = admin_guild_id(cx, &form.guild).await?;
+    let rules = parse_reward_rules(form)?;
+
+    let mut tx = db_pool(cx)?.begin().await?;
+    ensure_guild(&mut *tx, guild_id).await?;
+    let old = RewardRules::load(&mut *tx, guild_id).await?;
+    rules.save(&mut *tx, guild_id).await?;
+    if rules.min_account_days < old.min_account_days {
+        milestones::tasks::resync_guild(&mut tx, guild_id).await?;
+    }
+    tx.commit().await?;
+
+    Ok(())
 }

@@ -1,3 +1,4 @@
+use ::levels::XpSource;
 use topcoat::Result;
 use topcoat::context::Cx;
 use topcoat::metadata::Metadata;
@@ -19,15 +20,22 @@ use crate::auth::admin_guild_id;
 use crate::components::button::{ButtonSize, ButtonVariant, button_variants};
 use crate::components::confirm_dialog::confirm_dialog;
 use crate::components::data_table::{data_cell, data_row, data_table};
-use crate::components::field_row::{form_summary, select_row};
+use crate::components::field_row::{Range, form_summary, select_row, text_row};
 use crate::components::flash::flash;
 use crate::components::pickers::{Channel, channel_options};
+use crate::components::save_bar::save_bar;
 use crate::engagement::levels::{
     BlockedChannelForm,
     BlockedChannelsView,
+    RewardRulesForm,
+    XpSourcesForm,
     add_blocked_channel,
     load_blocked_channels,
+    load_reward_rules,
+    load_xp_sources,
     remove_blocked_channel,
+    save_reward_rules,
+    save_xp_sources,
 };
 use crate::engagement::{
     BoardView,
@@ -45,18 +53,29 @@ const BOARD: &str = "levels.xp";
 const BLOCKED_SECTION: &str = "no-xp-channels";
 const ADD_BLOCKED: &str = "add-no-xp-channel";
 const REMOVE_BLOCKED: &str = "remove-no-xp-channel";
+const SOURCES_SECTION: &str = "xp-sources";
+const SOURCES_FORM: &str = "xp-sources-save";
+const RULES_SECTION: &str = "reward-rules";
+const RULES_FORM: &str = "reward-rules-save";
+const PERCENT: Range = Range { min: 0, max: Some(100) };
+const DAYS: Range = Range { min: 0, max: Some(365) };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LevelsAction {
+    SaveSources,
+    SaveRules,
     AddBlocked,
     RemoveBlocked,
 }
 
 impl FormAction for LevelsAction {
-    const ALL: &'static [Self] = &[Self::AddBlocked, Self::RemoveBlocked];
+    const ALL: &'static [Self] =
+        &[Self::SaveSources, Self::SaveRules, Self::AddBlocked, Self::RemoveBlocked];
 
     fn name(self) -> &'static str {
         match self {
+            Self::SaveSources => "save-xp-sources",
+            Self::SaveRules => "save-reward-rules",
             Self::AddBlocked => "add-blocked-channel",
             Self::RemoveBlocked => "remove-blocked-channel",
         }
@@ -66,13 +85,25 @@ impl FormAction for LevelsAction {
 impl LevelsAction {
     const fn form(self) -> &'static str {
         match self {
+            Self::SaveSources => SOURCES_FORM,
+            Self::SaveRules => RULES_FORM,
             Self::AddBlocked => ADD_BLOCKED,
             Self::RemoveBlocked => REMOVE_BLOCKED,
         }
     }
 
+    const fn section(self) -> &'static str {
+        match self {
+            Self::SaveSources => SOURCES_SECTION,
+            Self::SaveRules => RULES_SECTION,
+            Self::AddBlocked | Self::RemoveBlocked => BLOCKED_SECTION,
+        }
+    }
+
     const fn done(self) -> &'static str {
         match self {
+            Self::SaveSources => "XP from activities saved.",
+            Self::SaveRules => "Reward rules saved.",
             Self::AddBlocked => "Channel excluded from XP.",
             Self::RemoveBlocked => "Channel earns XP again.",
         }
@@ -128,7 +159,7 @@ pub(super) async fn submit(
     let result = save(cx, action, guild_id, pairs).await;
     let failure = settle(cx, action.form(), values, result, &Done {
         page: page.clone(),
-        section: Some(BLOCKED_SECTION),
+        section: Some(action.section()),
         message: action.done(),
     })?;
     Err::<(), _>(rerender(cx, &page, failure))?;
@@ -141,11 +172,27 @@ async fn save(
     guild_id: &str,
     pairs: Vec<(String, String)>,
 ) -> std::result::Result<(), EngagementError> {
-    let form = BlockedChannelForm::from_pairs(pairs)?;
-    form.ensure_path_guild(guild_id)?;
     match action {
-        LevelsAction::AddBlocked => add_blocked_channel(cx, &form).await,
-        LevelsAction::RemoveBlocked => remove_blocked_channel(cx, &form).await,
+        LevelsAction::SaveSources => {
+            let form = XpSourcesForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            save_xp_sources(cx, &form).await
+        },
+        LevelsAction::SaveRules => {
+            let form = RewardRulesForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            save_reward_rules(cx, &form).await
+        },
+        LevelsAction::AddBlocked => {
+            let form = BlockedChannelForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            add_blocked_channel(cx, &form).await
+        },
+        LevelsAction::RemoveBlocked => {
+            let form = BlockedChannelForm::from_pairs(pairs)?;
+            form.ensure_path_guild(guild_id)?;
+            remove_blocked_channel(cx, &form).await
+        },
     }
 }
 
@@ -169,8 +216,166 @@ async fn levels_page(
                 bot: ZAYDEN_ONLY,
                 label: "See the levels leaderboard"
             )
+            sources_section(guild_id: guild_id, state: state)
+            rules_section(guild_id: guild_id, state: state)
             blocked_section(guild_id: guild_id, state: state)
         </div>
+    }
+    .boxed())
+}
+
+/// What a source pays in full.
+fn pays(source: XpSource) -> String {
+    let unit = if source == XpSource::Voice { "a minute" } else { "for each" };
+    format!("{} XP {unit}", source.xp())
+}
+
+#[component]
+async fn sources_section(
+    cx: &Cx,
+    guild_id: &str,
+    state: &PageState,
+) -> Result<impl View> {
+    let data = match load_xp_sources(cx, guild_id).await {
+        Ok(rows) => Ok(rows),
+        Err(error) => Err(error.redirect_unauthenticated()?),
+    };
+    let sent = state.sent(SOURCES_FORM);
+
+    Ok(view! {
+        <section
+            class="settings-section"
+            id=(SOURCES_SECTION)
+            aria-labelledby="xp-sources-title"
+        >
+            <h2 class="label" id="xp-sources-title">"XP from activities"</h2>
+            <p class="page-lead">
+                "Members also earn XP for these. 100 pays the full amount and 0 turns it off. The more someone does in a day, the less each one is worth."
+            </p>
+            match data {
+                Err(error) => {
+                    let (message, actions) = load_problem(
+                        guild_id,
+                        &page_href(guild_id, PAGE),
+                        &error,
+                    );
+                    load_error(
+                        title: "Couldn't load the XP from activities",
+                        message: &message,
+                        actions: &actions
+                    )
+                }
+                Ok(rows) => {
+                    <form
+                        method="post"
+                        action=(form_action(guild_id, PAGE, LevelsAction::SaveSources))
+                        data-pending=""
+                        data-dirty-guard=""
+                    >
+                        if let Some(message) = sent.summary() {
+                            form_summary(form: SOURCES_FORM, message: message)
+                        }
+                        <input type="hidden" name="guild" value=(guild_id)>
+                        #[key(source.key())]
+                        for (source, percent) in &rows {
+                            let help = pays(*source);
+                            let stored = percent.to_string();
+                            text_row(
+                                form: SOURCES_FORM,
+                                name: source.key(),
+                                label: source.label(),
+                                value: sent.value(source.key(), &stored),
+                                help: Some(&help),
+                                error: sent.error(source.key()),
+                                range: Some(PERCENT),
+                                required: true
+                            )
+                        }
+                        <p class="field-hint">
+                            "No-XP channels count for everything except voice time."
+                        </p>
+                        save_bar(notice: state.notice_for(SOURCES_SECTION))
+                    </form>
+                }
+            }
+        </section>
+    }
+    .boxed())
+}
+
+#[component]
+async fn rules_section(
+    cx: &Cx,
+    guild_id: &str,
+    state: &PageState,
+) -> Result<impl View> {
+    let data = match load_reward_rules(cx, guild_id).await {
+        Ok(rules) => Ok(rules),
+        Err(error) => Err(error.redirect_unauthenticated()?),
+    };
+    let sent = state.sent(RULES_FORM);
+
+    Ok(view! {
+        <section
+            class="settings-section"
+            id=(RULES_SECTION)
+            aria-labelledby="reward-rules-title"
+        >
+            <h2 class="label" id="reward-rules-title">"Who can earn rewards"</h2>
+            <p class="page-lead">"Keeps throwaway accounts from collecting XP and roles."</p>
+            match data {
+                Err(error) => {
+                    let (message, actions) = load_problem(
+                        guild_id,
+                        &page_href(guild_id, PAGE),
+                        &error,
+                    );
+                    load_error(
+                        title: "Couldn't load who can earn rewards",
+                        message: &message,
+                        actions: &actions
+                    )
+                }
+                Ok(rules) => {
+                    let account = rules.min_account_days.to_string();
+                    let member = rules.min_member_days.to_string();
+                    <form
+                        method="post"
+                        action=(form_action(guild_id, PAGE, LevelsAction::SaveRules))
+                        data-pending=""
+                        data-dirty-guard=""
+                    >
+                        if let Some(message) = sent.summary() {
+                            form_summary(form: RULES_FORM, message: message)
+                        }
+                        <input type="hidden" name="guild" value=(guild_id)>
+                        text_row(
+                            form: RULES_FORM,
+                            name: "min_account_days",
+                            label: "Account age in days",
+                            value: sent.value("min_account_days", &account),
+                            help: Some(
+                                "For XP from activities, winner roles and milestone roles. Coins always need 7 days.",
+                            ),
+                            error: sent.error("min_account_days"),
+                            range: Some(DAYS),
+                            required: true
+                        )
+                        text_row(
+                            form: RULES_FORM,
+                            name: "min_member_days",
+                            label: "Days in this server",
+                            value: sent.value("min_member_days", &member),
+                            help: Some("Only for XP from activities."),
+                            error: sent.error("min_member_days"),
+                            range: Some(DAYS),
+                            required: true
+                        )
+                        save_bar(notice: state.notice_for(RULES_SECTION))
+                    </form>
+                }
+            }
+        </section>
     }
     .boxed())
 }

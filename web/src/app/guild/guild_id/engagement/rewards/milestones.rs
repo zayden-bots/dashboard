@@ -9,10 +9,13 @@ use super::{
     MILESTONES,
     PAGE,
     RewardAction,
+    goal_help,
+    has_flag_stat,
     paused_note,
     remove_row,
     role_name,
     role_row,
+    stat_choices,
 };
 use crate::app::guild::guild_id::engagement::action::form_action;
 use crate::app::guild::guild_id::engagement::state::PageState;
@@ -27,8 +30,17 @@ use crate::components::field_row::{
 };
 use crate::components::flash::flash;
 use crate::components::icons::{Icon, icon};
-use crate::components::pickers::SelectOption;
 use crate::engagement::rewards::RewardsPage;
+
+fn wait_note(account_days: i16) -> String {
+    let queued =
+        "Members who already reached the goal get the role within a few minutes.";
+    match account_days {
+        0 => queued.to_owned(),
+        1 => format!("{queued} Accounts younger than 1 day have to wait."),
+        days => format!("{queued} Accounts younger than {days} days have to wait."),
+    }
+}
 
 #[component]
 pub(super) async fn milestones_section(
@@ -40,15 +52,7 @@ pub(super) async fn milestones_section(
 ) -> Result<impl View> {
     let sent = state.sent(MILESTONE_FORM);
     let removed = state.sent(MILESTONE_ROW_FORM);
-    let stats: Vec<SelectOption> = page
-        .catalog
-        .stats
-        .iter()
-        .map(|stat| SelectOption {
-            value: stat.key.to_owned(),
-            label: stat.label.to_owned(),
-        })
-        .collect();
+    let stats = stat_choices(page);
 
     Ok(view! {
         <section
@@ -73,7 +77,7 @@ pub(super) async fn milestones_section(
                     columns: &["Goal", "Role", "Higher goal", "Actions"],
                     #[key(rule.id)]
                     for rule in &page.milestones {
-                        let goal = page.goal(rule);
+                        let goal = page.goal(&rule.stat, rule.threshold);
                         let title = format!("Remove the milestone role for {goal}?");
                         data_row(
                             data_cell(
@@ -138,9 +142,9 @@ pub(super) async fn milestones_section(
                     name: "threshold",
                     label: "Goal",
                     value: sent.value("threshold", ""),
+                    help: goal_help(page),
                     range: Some(Range { min: 1, max: None }),
-                    error: sent.error("threshold"),
-                    required: true
+                    error: sent.error("threshold")
                 )
                 role_row(
                     page: page,
@@ -157,9 +161,7 @@ pub(super) async fn milestones_section(
                     value: sent.value("sticky", "true") == "true",
                     error: sent.error("sticky")
                 )
-                <p class="field-hint">
-                    "Members who already reached the goal get the role within a few minutes. Accounts younger than 7 days have to wait."
-                </p>
+                <p class="field-hint">(wait_note(page.min_account_days))</p>
                 <div class="form-actions">
                     <button
                         type="submit"
@@ -171,6 +173,11 @@ pub(super) async fn milestones_section(
                     </button>
                 </div>
             </form>
+            if has_flag_stat(page) {
+                <p class="field-hint">
+                    "The Verified role stays with members who leave and come back, even before they verify again."
+                </p>
+            }
         </section>
     }
     .boxed())

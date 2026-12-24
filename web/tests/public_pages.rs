@@ -782,12 +782,13 @@ async fn privacy_lists_its_sections_in_order() {
 
     assert_eq!(vec!["Privacy Policy"], texts(main, "h1"));
     assert!(main.contains(
-        r#"<h1>Privacy Policy</h1><p class="legal-updated">Last updated: 26 September 2026</p><p class="legal-lead">"#
+        r#"<h1>Privacy Policy</h1><p class="legal-updated">Last updated: 23 December 2026</p><p class="legal-lead">"#
     ));
     assert_eq!(
         [
             "discord",
             "features",
+            "visibility",
             "ai",
             "payments",
             "patreon",
@@ -815,6 +816,7 @@ async fn privacy_lists_its_sections_in_order() {
         vec![
             "Information from Discord",
             "Data stored by each feature",
+            "What others can see",
             "AI features",
             "Payments and entitlements",
             "Patreon connection",
@@ -852,11 +854,11 @@ async fn privacy_markup_counts() {
     let html = page_html("/privacy").await.unwrap();
     let main = between(&html, LEGAL_MAIN, "</main>").unwrap();
 
-    assert_eq!(40, count(main, "<strong>"));
+    assert_eq!(49, count(main, "<strong>"));
     assert_eq!(3, count(main, "<strong>kilooscarsix@gmail.com</strong>"));
-    assert_eq!(1, count(main, "<code>"));
-    assert_eq!(12, count(main, "<ul>"));
-    assert_eq!(74, count(main, "<li>"));
+    assert_eq!(2, count(main, "<code>"));
+    assert_eq!(13, count(main, "<ul>"));
+    assert_eq!(85, count(main, "<li>"));
     assert_eq!(2, count(main, "class=\"legal-callout\""));
     assert_eq!(1, count(main, "class=\"legal-lead\""));
     assert!(!main.contains("mailto:"));
@@ -871,6 +873,7 @@ async fn privacy_links_are_plain_outbound_anchors() {
         [
             "#discord",
             "#features",
+            "#visibility",
             "#ai",
             "#payments",
             "#patreon",
@@ -883,6 +886,7 @@ async fn privacy_links_are_plain_outbound_anchors() {
             "#rights",
             "#children",
             "#changes",
+            "/account/privacy",
             "https://security.google.com/settings/security/permissions",
             "https://policies.google.com/privacy",
             "https://developers.google.com/terms/api-services-user-data-policy",
@@ -1033,6 +1037,14 @@ async fn terms_bind_youtube_users_to_the_youtube_terms() {
     let text = strip_tags(between(&html, LEGAL_MAIN, "</main>").unwrap());
 
     assert!(text.contains("By using the YouTube features, you agree to be bound by the YouTube Terms of Service"));
+}
+
+#[tokio::test]
+async fn privacy_states_how_long_activity_records_are_kept() {
+    let html = page_html("/privacy").await.unwrap();
+    let days = zayden_app::receipts::KEEP.as_hours() / 24;
+
+    assert!(strip_tags(&html).contains(&format!("deleted after {days} days")));
 }
 
 #[tokio::test]
