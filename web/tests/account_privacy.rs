@@ -468,7 +468,7 @@ async fn the_preview_shows_a_section_only_while_it_is_on(pool: PgPool) {
     .await
     .unwrap();
     let mut conn = pool.acquire().await.unwrap();
-    stats::bump(&mut conn, Slot::Zayden, Some(SERVED_GUILD), &[Bump {
+    stats::bump(&mut conn, Slot::Zayden, Some(SERVED_GUILD), "arcade:1", &[Bump {
         user: USER_ID,
         stat: StatDef::counter("arcade.pie"),
         amount: 12,

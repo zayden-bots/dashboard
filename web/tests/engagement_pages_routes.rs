@@ -1155,7 +1155,7 @@ async fn seed_stats(
     let bumps: Vec<Bump> =
         amounts.iter().map(|&(stat, amount)| Bump { user, stat, amount }).collect();
     let mut conn = pool.acquire().await?;
-    stats::bump(&mut conn, slot, Some(7), &bumps).await?;
+    stats::bump(&mut conn, slot, Some(7), "seed", &bumps).await?;
     Ok(())
 }
 
