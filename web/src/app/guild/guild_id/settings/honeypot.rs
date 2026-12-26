@@ -105,7 +105,7 @@ pub(super) async fn tab(
             <fieldset class="settings-section">
                 <legend>"Trap"</legend>
                 <p class="page-lead">
-                    "Anyone who posts in the honeypot channel is banned - which purges their recent messages server-wide - and then immediately unbanned, so a recovered account can rejoin."
+                    "Anyone who posts in the honeypot channel is banned - which purges their recent messages server-wide - and then immediately unbanned, so a recovered account can rejoin. Each time also counts as 2 infraction points, and at 5 points within six months the ban stays."
                 </p>
                 select_row(
                     form: FORM,

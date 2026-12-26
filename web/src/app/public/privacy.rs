@@ -225,8 +225,9 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
                 <li>
                     <strong>"Honeypot moderation: "</strong>
                     "the decoy channel and its settings. Anyone who posts there is "
-                    "soft-banned (banned and unbanned) to remove their recent messages; "
-                    "Zayden keeps no record of it beyond Discord's audit log."
+                    "soft-banned (banned and unbanned) to remove their recent messages, or "
+                    "stays banned after earlier infractions. Each time is stored as an "
+                    "infraction, as described under Moderation."
                 </li>
                 <li>
                     <strong>"Moderation: "</strong>
