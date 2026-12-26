@@ -858,7 +858,7 @@ async fn privacy_markup_counts() {
     assert_eq!(3, count(main, "<strong>kilooscarsix@gmail.com</strong>"));
     assert_eq!(2, count(main, "<code>"));
     assert_eq!(13, count(main, "<ul>"));
-    assert_eq!(85, count(main, "<li>"));
+    assert_eq!(86, count(main, "<li>"));
     assert_eq!(2, count(main, "class=\"legal-callout\""));
     assert_eq!(1, count(main, "class=\"legal-lead\""));
     assert!(!main.contains("mailto:"));

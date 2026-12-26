@@ -232,7 +232,11 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
                 <li>
                     <strong>"Moderation: "</strong>
                     "infractions: the member's ID and username, the moderator's ID and "
-                    "username, the type, points, reason and date."
+                    "username, the type, points, reason and date. Moderators can also "
+                    "stop a member from moving coins, earning XP, being named on "
+                    "leaderboards or making suggestions in their server. For that we "
+                    "store the member's and the moderator's IDs, what was restricted, "
+                    "the reason, when it started and when it ends."
                 </li>
                 <li>
                     <strong>"Music: "</strong>
@@ -663,6 +667,10 @@ async fn retention(cx: &Cx) -> Result<impl View> {
                     "The record that an activity was already counted is deleted after "
                     "90 days. Your count of a day's activities is deleted the next time "
                     "you earn XP from an activity on a later day."
+                </li>
+                <li>
+                    "A restriction set by a moderator is deleted when it is lifted, or "
+                    "within an hour of ending."
                 </li>
                 <li>
                     "The Google access token is revoked and discarded at connect time."
