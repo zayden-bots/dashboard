@@ -226,13 +226,15 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
                     <strong>"Honeypot moderation: "</strong>
                     "the decoy channel and its settings. Anyone who posts there is "
                     "soft-banned (banned and unbanned) to remove their recent messages, or "
-                    "stays banned after earlier infractions. Each time is stored as an "
-                    "infraction, as described under Moderation."
+                    "stays banned, depending on the server's settings and earlier "
+                    "infractions. Each time is stored as an infraction, as described "
+                    "under Moderation."
                 </li>
                 <li>
                     <strong>"Moderation: "</strong>
                     "infractions: the member's ID and username, the moderator's ID and "
-                    "username, the type, points, reason and date. Moderators can also "
+                    "username, the type, points, reason and date. When staff lift a ban, "
+                    "we store when and how many points are left. Moderators can also "
                     "stop a member from moving coins, earning XP, being named on "
                     "leaderboards or making suggestions in their server. For that we "
                     "store the member's and the moderator's IDs, what was restricted, "

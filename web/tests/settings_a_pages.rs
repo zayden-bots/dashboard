@@ -731,16 +731,19 @@ async fn every_page_renders_its_stored_settings(
     assert!(main.contains(&format!(r#"<p class="{FIELD_HELP}" id="family-settings-max-partners-help">At least 1.</p>"#)), "{main}");
 
     let honeypot = settings.honeypot.get(7).await.unwrap();
-    assert_eq!(honeypot.purge_seconds, 86_400);
+    assert_eq!((honeypot.purge_seconds, honeypot.points), (86_400, 2));
     let html = app.page("/guild/7/honeypot").await.unwrap();
     assert!(html.contains(&title("Honeypot")), "{html}");
     let main = main_content(&html);
     assert_eq!(value(main, "honeypot-settings-purge-seconds"), Some("86400"));
     assert!(canonical(main).contains(r#"max="604800" min="0""#), "{main}");
+    assert_eq!(value(main, "honeypot-settings-points"), Some("2"));
+    assert!(canonical(main).contains(r#"max="5" min="0" name="points""#), "{main}");
     assert_eq!(selected(main, "honeypot-settings-exempt-admins"), Some("false"));
     assert_labelled(main, &[
         "honeypot-settings-channel-id",
         "honeypot-settings-purge-seconds",
+        "honeypot-settings-points",
         "honeypot-settings-exempt-admins",
         "honeypot-settings-exempt-role-id",
     ]);
@@ -892,17 +895,41 @@ async fn saves_redirect_with_the_result_in_the_save_bar(
     let html = app
         .redirected(
             "/guild/7/honeypot",
-            "guild=7&channel_id=100&exempt_admins=true&exempt_role_id=&purge_seconds=999999",
+            "guild=7&channel_id=100&exempt_admins=true&exempt_role_id=&purge_seconds=999999&points=0",
             "/guild/7/honeypot#honeypot-settings",
         )
         .await
         .unwrap();
     let honeypot = settings.honeypot.get(7).await.unwrap();
     assert_eq!(
-        (honeypot.channel_id, honeypot.exempt_admins, honeypot.purge_seconds),
-        (Some(100), true, 604_800)
+        (
+            honeypot.channel_id,
+            honeypot.exempt_admins,
+            honeypot.purge_seconds,
+            honeypot.points
+        ),
+        (Some(100), true, 604_800, 0)
     );
     assert_eq!(value(&html, "honeypot-settings-purge-seconds"), Some("604800"));
+    assert_eq!(value(&html, "honeypot-settings-points"), Some("0"));
+
+    let html = app
+        .redirected(
+            "/guild/7/moderation",
+            "guild=7&reset_lifted_bans=true",
+            "/guild/7/moderation#moderation-settings",
+        )
+        .await
+        .unwrap();
+    assert!(settings.moderation.get(7).await.unwrap().reset_lifted_bans);
+    assert_eq!(
+        bar_flash(&html, "moderation-settings"),
+        Some("Moderation settings saved.")
+    );
+    assert_eq!(
+        selected(&html, "moderation-settings-reset-lifted-bans"),
+        Some("true")
+    );
 
     app.redirected(
         "/guild/7/lfg",
@@ -1248,7 +1275,7 @@ async fn failures_re_render_with_the_reason_at_the_form_and_the_field(
     let html = app
         .submit(
             "/guild/7/honeypot",
-            "guild=7&channel_id=abc&exempt_admins=true&exempt_role_id=&purge_seconds=",
+            "guild=7&channel_id=abc&exempt_admins=true&exempt_role_id=&purge_seconds=&points=",
             StatusCode::UNPROCESSABLE_ENTITY,
         )
         .await
@@ -1370,6 +1397,7 @@ async fn the_header_switch_turns_a_command_module_on_and_off(
     for (path, page, label) in [
         ("/guild/7/family/module", "/guild/7/family", "Family"),
         ("/guild/7/honeypot/module", "/guild/7/honeypot", "Honeypot"),
+        ("/guild/7/moderation/module", "/guild/7/moderation", "Moderation"),
     ] {
         let html = app.redirected(path, "guild=7&enabled=true", page).await.unwrap();
         assert_eq!(

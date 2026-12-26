@@ -72,7 +72,12 @@ form_args! {
         exempt_admins,
         exempt_role_id,
         purge_seconds,
+        points,
     }
+}
+
+form_args! {
+    ModerationSettingsForm { guild, reset_lifted_bans }
 }
 
 form_args! {
@@ -413,6 +418,7 @@ pub async fn save_honeypot_settings(
         parse_flag(&form.exempt_admins),
         &form.exempt_role_id,
         &form.purge_seconds,
+        &form.points,
     )
     .map_err(server_err)?;
 
@@ -430,6 +436,21 @@ pub async fn save_honeypot_settings(
     .await
     .map(|_| ())
     .map_err(server_err)
+}
+
+pub async fn save_moderation_settings(
+    cx: &Cx,
+    form: &ModerationSettingsForm,
+) -> Result<(), GuildError> {
+    let (guild_id, app) = admin_app(cx, &form.guild).await?;
+    let reset_lifted_bans = parse_flag(&form.reset_lifted_bans);
+
+    app.settings
+        .moderation
+        .update(guild_id, |p| p.reset_lifted_bans = reset_lifted_bans)
+        .await
+        .map(|_| ())
+        .map_err(server_err)
 }
 
 pub async fn save_ai_settings(

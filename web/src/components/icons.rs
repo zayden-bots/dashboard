@@ -181,7 +181,7 @@ pub fn module_icon(id: &str) -> Icon {
         "gambling" => Icon::Dice,
         "family" => Icon::Heart,
         "ticket" => Icon::Ticket,
-        "honeypot" => Icon::Shield,
+        "honeypot" | "moderation" => Icon::Shield,
         "greetings" => Icon::Message,
         _ => Icon::Sparkles,
     }
@@ -197,6 +197,7 @@ pub fn module_tint(id: &str) -> &'static str {
         "family" => "#fb7185",
         "ticket" => "#38bdf8",
         "honeypot" => "#fbbf24",
+        "moderation" => "#f87171",
         "greetings" => "#818cf8",
         "ai" => "#22d3ee",
         _ => "#94a3b8",

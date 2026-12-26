@@ -33,6 +33,7 @@ use web::guild::dto::{
     GeneralSection,
     HoneypotSection,
     LfgSection,
+    ModerationSection,
     MusicSection,
     PatreonStatus,
     SectionSettings,
@@ -201,6 +202,13 @@ async fn save_form(
             settings::save_honeypot_settings(
                 cx,
                 &settings::HoneypotSettingsForm::from_pairs(pairs)?,
+            )
+            .await
+        },
+        "moderation" => {
+            settings::save_moderation_settings(
+                cx,
+                &settings::ModerationSettingsForm::from_pairs(pairs)?,
             )
             .await
         },
@@ -698,7 +706,7 @@ async fn music_clamps_the_disconnect_delay(pool: PgPool) {
 async fn honeypot_validates_through_its_own_form_rules(pool: PgPool) {
     let app = harness(pool).await.unwrap();
 
-    let body = "guild=7&channel_id=&exempt_admins=true&exempt_role_id=&purge_seconds=9999999";
+    let body = "guild=7&channel_id=&exempt_admins=true&exempt_role_id=&purge_seconds=9999999&points=9";
     assert_eq!(app.admin_save("honeypot", body).await.unwrap(), "ok");
     assert_eq!(
         app.section("honeypot").await.unwrap(),
@@ -707,16 +715,31 @@ async fn honeypot_validates_through_its_own_form_rules(pool: PgPool) {
             exempt_admins: true,
             exempt_role_id: None,
             purge_seconds: "604800".to_owned(),
+            points: "5".to_owned(),
         }))
     );
 
-    let refused = HoneypotConfig::from_form("abc", false, "", "").unwrap_err();
-    let body =
-        "guild=7&channel_id=abc&exempt_admins=false&exempt_role_id=&purge_seconds=";
+    let refused = HoneypotConfig::from_form("abc", false, "", "", "").unwrap_err();
+    let body = "guild=7&channel_id=abc&exempt_admins=false&exempt_role_id=&purge_seconds=&points=";
     assert_eq!(
         app.admin_save("honeypot", body).await.unwrap(),
         shown(&refused.to_string())
     );
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn moderation_starts_with_the_trial_period(pool: PgPool) {
+    let app = harness(pool).await.unwrap();
+    let section = |reset_lifted_bans| {
+        debug(&SectionSettings::Moderation(ModerationSection { reset_lifted_bans }))
+    };
+
+    assert_eq!(app.section("moderation").await.unwrap(), section(false));
+    for reset in [true, false] {
+        let body = format!("guild=7&reset_lifted_bans={reset}");
+        assert_eq!(app.admin_save("moderation", &body).await.unwrap(), "ok");
+        assert_eq!(app.section("moderation").await.unwrap(), section(reset));
+    }
 }
 
 #[sqlx::test(migrator = "schema::MIGRATOR")]

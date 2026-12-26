@@ -66,6 +66,7 @@ const PAGE_TITLES: &[(&str, &str)] = &[
     ("/guild/{guild_id}/family", "Family - Zayden Dashboard"),
     ("/guild/{guild_id}/honeypot", "Honeypot - Zayden Dashboard"),
     ("/guild/{guild_id}/lfg", "LFG - Zayden Dashboard"),
+    ("/guild/{guild_id}/moderation", "Moderation - Zayden Dashboard"),
     ("/guild/{guild_id}/music", "Music - Zayden Dashboard"),
     ("/guild/{guild_id}/temp-voice", "Temp voice - Zayden Dashboard"),
     ("/guild/{guild_id}/patreon", "Patreon - Zayden Dashboard"),

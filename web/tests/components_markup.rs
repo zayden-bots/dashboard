@@ -429,6 +429,7 @@ fn module_icons_and_tints_follow_the_module_id() {
         ("family", Icon::Heart, "#fb7185"),
         ("ticket", Icon::Ticket, "#38bdf8"),
         ("honeypot", Icon::Shield, "#fbbf24"),
+        ("moderation", Icon::Shield, "#f87171"),
         ("greetings", Icon::Message, "#818cf8"),
         ("ai", Icon::Sparkles, "#22d3ee"),
         ("jellyfin", Icon::Sparkles, "#94a3b8"),

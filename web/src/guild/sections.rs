@@ -14,6 +14,7 @@ use super::dto::{
     GeneralSection,
     HoneypotSection,
     LfgSection,
+    ModerationSection,
     MusicSection,
     SectionSettings,
     SuggestionsSection,
@@ -81,7 +82,18 @@ async fn honeypot_section(
         exempt_admins: honeypot.exempt_admins,
         exempt_role_id: opt_str(honeypot.exempt_role_id),
         purge_seconds: honeypot.purge_seconds.to_string(),
+        points: honeypot.points.to_string(),
     })
+}
+
+async fn moderation_section(
+    app: &ZaydenAppState,
+    guild_id: i64,
+) -> Result<ModerationSection, GuildError> {
+    let moderation =
+        app.settings.moderation.get(guild_id).await.map_err(server_err)?;
+
+    Ok(ModerationSection { reset_lifted_bans: moderation.reset_lifted_bans })
 }
 
 async fn lfg_section(
@@ -246,6 +258,9 @@ pub async fn get_section_settings(
             SectionSettings::Honeypot(honeypot_section(app, guild_id).await?)
         },
         "lfg" => SectionSettings::Lfg(lfg_section(app, guild_id).await?),
+        "moderation" => {
+            SectionSettings::Moderation(moderation_section(app, guild_id).await?)
+        },
         "music" => SectionSettings::Music(music_section(app, guild_id).await?),
         "temp-voice" => {
             SectionSettings::TempVoice(temp_voice_section(app, guild_id).await?)

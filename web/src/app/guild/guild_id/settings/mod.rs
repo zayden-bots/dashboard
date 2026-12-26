@@ -10,6 +10,7 @@ mod header;
 mod honeypot;
 mod legacy;
 mod lfg;
+mod moderation;
 mod music;
 mod patreon;
 mod provider;
@@ -64,6 +65,7 @@ pub enum Page {
     Family,
     Honeypot,
     Lfg,
+    Moderation,
     Music,
     TempVoice,
     Patreon,
@@ -81,6 +83,7 @@ impl Page {
             Self::Family => "family",
             Self::Honeypot => "honeypot",
             Self::Lfg => "lfg",
+            Self::Moderation => "moderation",
             Self::Music => "music",
             Self::TempVoice => "temp-voice",
             Self::Patreon => "patreon",
@@ -116,6 +119,7 @@ impl Page {
             | Self::Family
             | Self::Honeypot
             | Self::Lfg
+            | Self::Moderation
             | Self::Music
             | Self::TempVoice
             | Self::Patreon
@@ -379,6 +383,11 @@ async fn section_tab(
                     lists: lists,
                     state: state
                 )
+            }.boxed(
+
+            )),
+            SectionSettings::Moderation(settings) => (view! {
+                moderation::tab(guild_id: guild_id, settings: &settings, state: state)
             }.boxed(
 
             )),

@@ -7,13 +7,14 @@ use std::path::Path;
 
 const CRATE_ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
-const SECTION_TABS: [(&str, &str); 11] = [
+const SECTION_TABS: [(&str, &str); 12] = [
     ("ai.rs", "AiSection"),
     ("deadlock.rs", "DeadlockSection"),
     ("family.rs", "FamilySection"),
     ("general.rs", "GeneralSection"),
     ("honeypot.rs", "HoneypotSection"),
     ("lfg.rs", "LfgSection"),
+    ("moderation.rs", "ModerationSection"),
     ("music.rs", "MusicSection"),
     ("temp_voice.rs", "TempVoiceSection"),
     ("support/mod.rs", "SupportSection"),
@@ -21,13 +22,14 @@ const SECTION_TABS: [(&str, &str); 11] = [
     ("support/roles.rs", "SupportRolesSection"),
 ];
 
-const SECTION_TYPES: [&str; 12] = [
+const SECTION_TYPES: [&str; 13] = [
     "AiSection",
     "DeadlockSection",
     "FamilySection",
     "GeneralSection",
     "HoneypotSection",
     "LfgSection",
+    "ModerationSection",
     "MusicSection",
     "TempVoiceSection",
     "SupportSection",
@@ -36,12 +38,13 @@ const SECTION_TYPES: [&str; 12] = [
     "SupportRolesSection",
 ];
 
-const SECTION_HELPERS: [&str; 11] = [
+const SECTION_HELPERS: [&str; 12] = [
     "general_section",
     "ai_section",
     "family_section",
     "honeypot_section",
     "lfg_section",
+    "moderation_section",
     "music_section",
     "temp_voice_section",
     "tickets_section",

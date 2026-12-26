@@ -70,6 +70,7 @@ pub struct HoneypotSection {
     pub exempt_admins: bool,
     pub exempt_role_id: Option<String>,
     pub purge_seconds: String,
+    pub points: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +78,11 @@ pub struct LfgSection {
     pub channel_id: Option<String>,
     pub role_id: Option<String>,
     pub scheduled_thread_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModerationSection {
+    pub reset_lifted_bans: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +168,7 @@ pub enum SectionSettings {
     Family(FamilySection),
     Honeypot(HoneypotSection),
     Lfg(LfgSection),
+    Moderation(ModerationSection),
     Music(MusicSection),
     Patreon(Result<PatreonStatus, String>),
     Support(Box<SupportSection>),

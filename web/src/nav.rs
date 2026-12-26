@@ -108,6 +108,16 @@ const HONEYPOT: ModuleNav = ModuleNav {
     module_id: Some("honeypot"),
 };
 
+const MODERATION: ModuleNav = ModuleNav {
+    label: "Moderation",
+    dest: Dest::Section {
+        slug: "moderation",
+        path: "moderation",
+        lead: "What infraction points do after staff lift a ban.",
+    },
+    module_id: Some("moderation"),
+};
+
 const MUSIC: ModuleNav = ModuleNav {
     label: "Music",
     dest: Dest::Section {
@@ -213,7 +223,10 @@ pub const GROUPS: &[NavGroup] = &[
         label: "Community",
         entries: &[GREETINGS, LEVELS, LEADERBOARDS, REWARDS, REACTION_ROLES, FAMILY],
     },
-    NavGroup { label: "Support & safety", entries: &[SUPPORT, HONEYPOT] },
+    NavGroup {
+        label: "Support & safety",
+        entries: &[SUPPORT, HONEYPOT, MODERATION],
+    },
     NavGroup {
         label: "Voice & games",
         entries: &[
@@ -233,6 +246,7 @@ pub const MODULES: &[ModuleNav] = &[
     FAMILY,
     SUPPORT,
     HONEYPOT,
+    MODERATION,
     MUSIC,
     TEMP_VOICE,
     LFG,

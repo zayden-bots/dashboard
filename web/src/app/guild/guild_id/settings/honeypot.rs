@@ -89,6 +89,7 @@ pub(super) async fn tab(
 ) -> Result<impl View> {
     let sent = state.sent(FORM);
     let purge = Range { min: 0, max: Some(HoneypotSettingsRow::MAX_PURGE_SECONDS) };
+    let points = Range { min: 0, max: Some(HoneypotSettingsRow::MAX_POINTS) };
 
     Ok(view! {
         <form
@@ -105,7 +106,7 @@ pub(super) async fn tab(
             <fieldset class="settings-section">
                 <legend>"Trap"</legend>
                 <p class="page-lead">
-                    "Anyone who posts in the honeypot channel is banned - which purges their recent messages server-wide - and then immediately unbanned, so a recovered account can rejoin. Each time also counts as 2 infraction points, and at 5 points within six months the ban stays."
+                    "Anyone who posts in the honeypot channel is banned - which purges their recent messages server-wide - and then immediately unbanned, so a recovered account can rejoin. The ban stays once they have 5 infraction points within six months."
                 </p>
                 select_row(
                     form: FORM,
@@ -128,6 +129,17 @@ pub(super) async fn tab(
                     ),
                     error: sent.error("purge_seconds"),
                     range: Some(purge)
+                )
+                text_row(
+                    form: FORM,
+                    name: "points",
+                    label: "Infraction points per hit",
+                    value: sent.value("points", Some(&settings.points)),
+                    help: Some(
+                        "These add up with the points moderators give. At the default of 2, the ban stays on the third hit; at 5, on the first. At 0, it stays only for members who already have 5 points.",
+                    ),
+                    error: sent.error("points"),
+                    range: Some(points)
                 )
             </fieldset>
             <fieldset class="settings-section">

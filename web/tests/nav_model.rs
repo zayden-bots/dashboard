@@ -37,6 +37,7 @@ fn every_section_resolves_to_its_feature_page() {
         ("family", "family"),
         ("honeypot", "honeypot"),
         ("lfg", "lfg"),
+        ("moderation", "moderation"),
         ("music", "music"),
         ("patreon", "patreon"),
         ("support", "support"),
@@ -96,6 +97,7 @@ fn the_module_list_keeps_its_labels_links_and_order() {
         ("Family", "/guild/7/family", Some("family")),
         ("Support", "/guild/7/support", Some("ticket")),
         ("Honeypot", "/guild/7/honeypot", Some("honeypot")),
+        ("Moderation", "/guild/7/moderation", Some("moderation")),
         ("Music", "/guild/7/music", Some("music")),
         ("Temp voice", "/guild/7/temp-voice", None),
         ("LFG", "/guild/7/lfg", None),
@@ -140,7 +142,7 @@ fn the_groups_hold_every_entry_after_server_settings_in_order() {
             "Reaction roles",
             "Family"
         ]),
-        ("Support & safety", vec!["Support", "Honeypot"]),
+        ("Support & safety", vec!["Support", "Honeypot", "Moderation"]),
         ("Voice & games", vec![
             "Music",
             "Temp voice",
@@ -178,6 +180,7 @@ fn every_entry_keeps_its_lead() {
             "Tickets, FAQ and suggestions - where they live and who gets pinged.",
         ),
         ("Honeypot", "The spam trap: a bait channel that bans whoever posts in it."),
+        ("Moderation", "What infraction points do after staff lift a ban."),
         ("Music", "Playback permissions and now-playing announcements."),
         (
             "Temp voice",
@@ -228,6 +231,7 @@ fn configure_links_follow_the_module_id() {
         "family",
         "greetings",
         "honeypot",
+        "moderation",
         "music",
         "party",
         "patreon",
@@ -246,6 +250,7 @@ fn configure_links_follow_the_module_id() {
         Some("Family"),
         Some("Greetings"),
         Some("Honeypot"),
+        Some("Moderation"),
         Some("Music"),
         Some("Party games"),
         Some("Patreon"),
