@@ -40,6 +40,12 @@ pub enum GuildError {
     RoleNotPinged,
     #[error("choose an announcement channel first")]
     NoAnnounceChannel,
+    #[error("that role can already make channels persistent")]
+    DuplicatePersistentRole,
+    #[error("at most {0} roles can make channels persistent")]
+    TooManyPersistentRoles(usize),
+    #[error("that role can't make channels persistent")]
+    RoleNotPersistent,
     #[error("the message can be at most {0} characters")]
     MessageTooLong(usize),
     #[error("invalid user id")]

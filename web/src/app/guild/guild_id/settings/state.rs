@@ -100,7 +100,10 @@ fn field_of(error: &GuildError) -> Option<String> {
         | GuildError::DuplicatePingRole
         | GuildError::TooManyPingRoles(_)
         | GuildError::RoleNotPinged
-        | GuildError::NoAnnounceChannel => "role_id",
+        | GuildError::NoAnnounceChannel
+        | GuildError::DuplicatePersistentRole
+        | GuildError::TooManyPersistentRoles(_)
+        | GuildError::RoleNotPersistent => "role_id",
         GuildError::MessageTooLong(_) => "message",
         GuildError::InvalidUserId => "user_id",
         GuildError::InvalidLink(_)

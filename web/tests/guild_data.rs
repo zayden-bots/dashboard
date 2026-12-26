@@ -616,6 +616,7 @@ async fn blank_ids_clear_settings_without_asking_discord(pool: PgPool) {
         debug(&SectionSettings::TempVoice(TempVoiceSection {
             category: None,
             creator_channel: None,
+            persistent_role_ids: Vec::new(),
         }))
     );
     assert_eq!(

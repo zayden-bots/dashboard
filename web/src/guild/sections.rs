@@ -146,6 +146,11 @@ async fn temp_voice_section(
     Ok(TempVoiceSection {
         category: opt_str(temp_voice.temp_voice_category),
         creator_channel: opt_str(temp_voice.temp_voice_creator_channel),
+        persistent_role_ids: temp_voice
+            .persistent_role_ids
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
     })
 }
 

@@ -8,7 +8,7 @@ use zayden_app::state::AppState as ZaydenAppState;
 use super::access::admin_app;
 use super::error::{GuildError, server_err};
 use super::form::form_args;
-use super::parse::{parse_flag, parse_id, parse_max_partners};
+use super::parse::{parse_flag, parse_id, parse_max_partners, parse_role};
 use super::seat::ZAYDEN_ONLY;
 use crate::auth::{AuthError, GuildIds, guild_client};
 use crate::engagement::EngagementError;
@@ -45,6 +45,10 @@ form_args! {
 
 form_args! {
     CreatorChannelForm { guild, temp_voice_category }
+}
+
+form_args! {
+    PersistentRoleForm { guild, role_id }
 }
 
 form_args! {
@@ -85,6 +89,9 @@ form_args! {
 }
 
 pub const CREATOR_CHANNEL_NAME: &str = "\u{2795} Creator Channel";
+
+/// The limit the column itself checks.
+pub const MAX_PERSISTENT_ROLES: usize = 10;
 
 type ChannelIds = [Option<i64>; 3];
 type RoleIds = [Option<i64>; 3];
@@ -286,6 +293,61 @@ pub async fn create_temp_voice_creator_channel(
             p.temp_voice_category = Some(category.get().cast_signed());
             p.temp_voice_creator_channel = Some(channel.id.get().cast_signed());
         })
+        .await
+        .map(|_| ())
+        .map_err(server_err)
+}
+
+pub async fn add_persistent_role(
+    cx: &Cx,
+    form: &PersistentRoleForm,
+) -> Result<(), GuildError> {
+    let (guild_id, app) = admin_app(cx, &form.guild).await?;
+
+    let role = parse_role(&form.role_id)?.cast_signed();
+    // Discord leaves @everyone, whose id is the guild's, out of a member's roles.
+    if role == guild_id {
+        return Err(GuildError::InvalidRole);
+    }
+
+    let stored = app.settings.temp_voice.get(guild_id).await.map_err(server_err)?;
+    if stored.persistent_role_ids.contains(&role) {
+        return Err(GuildError::DuplicatePersistentRole);
+    }
+    if stored.persistent_role_ids.len() >= MAX_PERSISTENT_ROLES {
+        return Err(GuildError::TooManyPersistentRoles(MAX_PERSISTENT_ROLES));
+    }
+
+    GuildIds::default().role(Some(role)).ensure_in(cx, guild_id).await?;
+
+    app.settings
+        .temp_voice
+        .update(guild_id, |p| {
+            if !p.persistent_role_ids.contains(&role) {
+                p.persistent_role_ids.push(role);
+            }
+        })
+        .await
+        .map(|_| ())
+        .map_err(server_err)
+}
+
+pub async fn remove_persistent_role(
+    cx: &Cx,
+    form: &PersistentRoleForm,
+) -> Result<(), GuildError> {
+    let (guild_id, app) = admin_app(cx, &form.guild).await?;
+
+    let role = parse_role(&form.role_id)?.cast_signed();
+
+    let stored = app.settings.temp_voice.get(guild_id).await.map_err(server_err)?;
+    if !stored.persistent_role_ids.contains(&role) {
+        return Err(GuildError::RoleNotPersistent);
+    }
+
+    app.settings
+        .temp_voice
+        .update(guild_id, |p| p.persistent_role_ids.retain(|id| *id != role))
         .await
         .map(|_| ())
         .map_err(server_err)

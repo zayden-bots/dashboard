@@ -101,6 +101,7 @@ pub struct DeadlockSection {
 pub struct TempVoiceSection {
     pub category: Option<String>,
     pub creator_channel: Option<String>,
+    pub persistent_role_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

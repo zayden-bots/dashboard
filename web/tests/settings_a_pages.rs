@@ -1006,6 +1006,88 @@ async fn saves_redirect_with_the_result_in_the_save_bar(
 }
 
 #[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn temp_voice_keeps_the_roles_that_can_make_channels_persistent(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    let temp_voice = &app.app.settings.temp_voice;
+    let page = "/guild/7/temp-voice";
+    let add = "/guild/7/temp-voice/add-persistent-role";
+    let remove = "/guild/7/temp-voice/remove-persistent-role";
+    let done = "/guild/7/temp-voice#persistent-roles";
+
+    let html = app.page(page).await.unwrap();
+    assert!(html.contains("Only staff can make channels persistent."), "{html}");
+
+    let html = app.redirected(add, "guild=7&role_id=200", done).await.unwrap();
+    assert!(html.contains("Role added."), "{html}");
+    assert!(!html.contains("Only staff can make channels persistent."), "{html}");
+    assert!(
+        !element(&html, "select", "add-persistent-role-role-id")
+            .unwrap()
+            .contains(r#"value="200""#),
+        "an allowed role is not offered again"
+    );
+    assert_eq!(duplicate_ids(&html), Vec::<String>::new());
+
+    for (body, error) in [
+        ("guild=7&role_id=200", "that role can already make channels persistent"),
+        ("guild=7&role_id=7", "invalid role"),
+        ("guild=7&role_id=", "invalid role"),
+    ] {
+        let html =
+            app.submit(add, body, StatusCode::UNPROCESSABLE_ENTITY).await.unwrap();
+        assert_eq!(field_error(&html, "add-persistent-role-role-id"), Some(error));
+    }
+    for body in ["guild=7&role_id=999", "guild=8&role_id=201"] {
+        app.submit(add, body, StatusCode::UNPROCESSABLE_ENTITY).await.unwrap();
+    }
+    assert_eq!(temp_voice.get(7).await.unwrap().persistent_role_ids, [200]);
+
+    app.redirected(add, "guild=7&role_id=201", done).await.unwrap();
+    app.redirected(
+        page,
+        "guild=7&temp_voice_category=102&temp_voice_creator_channel=103",
+        "/guild/7/temp-voice#temp-voice-settings",
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        temp_voice.get(7).await.unwrap().persistent_role_ids,
+        [200, 201],
+        "saving the channels keeps the roles"
+    );
+
+    app.redirected(remove, "guild=7&role_id=200", done).await.unwrap();
+    assert_eq!(temp_voice.get(7).await.unwrap().persistent_role_ids, [201]);
+    let html = app
+        .submit(remove, "guild=7&role_id=200", StatusCode::UNPROCESSABLE_ENTITY)
+        .await
+        .unwrap();
+    assert_eq!(
+        summary(&html, "remove-persistent-role"),
+        Some("Not removed: that role can't make channels persistent")
+    );
+
+    temp_voice
+        .update(7, |row| row.persistent_role_ids = (300..310).collect())
+        .await
+        .unwrap();
+    let html = app.page(page).await.unwrap();
+    assert!(html.contains("All 10 role slots are in use."), "{html}");
+    let html = app
+        .submit(add, "guild=7&role_id=200", StatusCode::UNPROCESSABLE_ENTITY)
+        .await
+        .unwrap();
+    assert!(html.contains("@unknown (300)"), "a deleted role can be removed");
+    assert_eq!(temp_voice.get(7).await.unwrap().persistent_role_ids.len(), 10);
+
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
 async fn only_a_newly_picked_verified_role_has_to_be_assignable(
     options: PgPoolOptions,
     connect: PgConnectOptions,
