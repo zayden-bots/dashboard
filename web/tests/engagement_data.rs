@@ -4,11 +4,6 @@
 //! the few endpoints each case needs and records every request it gets, so a
 //! case can also assert what was never sent.
 
-#![expect(
-    clippy::empty_enums,
-    reason = "path_param! expands to a variantless marker enum"
-)]
-
 use std::error::Error;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};

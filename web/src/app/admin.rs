@@ -1,8 +1,3 @@
-#![expect(
-    clippy::empty_enums,
-    reason = "path_param! expands to a variantless marker enum"
-)]
-
 pub mod d2;
 pub(crate) mod error;
 pub mod gate;

@@ -1,8 +1,3 @@
-#![expect(
-    clippy::empty_enums,
-    reason = "module_param! expands to a variantless marker enum"
-)]
-
 pub mod engagement;
 pub mod missing;
 pub mod overview;

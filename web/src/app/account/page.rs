@@ -1,8 +1,3 @@
-#![expect(
-    clippy::empty_enums,
-    reason = "path_param! expands to a variantless marker enum"
-)]
-
 use accounts::links::AccountLink;
 use accounts::provider::Provider as AccountProvider;
 use topcoat::Result;

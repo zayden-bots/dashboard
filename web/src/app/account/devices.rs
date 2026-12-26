@@ -1,8 +1,3 @@
-#![expect(
-    clippy::empty_enums,
-    reason = "path_param! expands to a variantless marker enum"
-)]
-
 use topcoat::Result;
 use topcoat::context::Cx;
 use topcoat::router::error::see_other;

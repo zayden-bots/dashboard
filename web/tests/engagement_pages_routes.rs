@@ -7,11 +7,6 @@
 //! never sent. Each `#[sqlx::test]` builds one full app state and runs its
 //! scenarios in sequence, with a database pool of three connections.
 
-#![expect(
-    clippy::empty_enums,
-    reason = "path_param! expands to a variantless marker enum"
-)]
-
 use std::error::Error;
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write};

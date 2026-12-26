@@ -3,11 +3,6 @@
 //! Discord: guild lists come from the seeded cache and no submitted id needs
 //! an ownership check.
 
-#![expect(
-    clippy::empty_enums,
-    reason = "path_param! expands to a variantless marker enum"
-)]
-
 use std::error::Error;
 use std::path::PathBuf;
 use std::sync::Arc;

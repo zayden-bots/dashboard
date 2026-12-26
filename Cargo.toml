@@ -140,6 +140,9 @@ single_match_else = "allow"
 # Conflicts with `unreachable_pub`
 redundant_pub_crate = "allow"
 
+# Topcoat's param macros expand to one, and only newer toolchains report it
+empty_enums = "allow"
+
 [workspace.dependencies]
 
 # -- Org repositories (one ref per repository)
