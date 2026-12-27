@@ -6,7 +6,7 @@ RUN cargo install cargo-chef --locked
 # Plan the dependency build
 FROM chef AS planner
 COPY . .
-RUN cargo update && cargo chef prepare --recipe-path recipe.json
+RUN cargo chef prepare --recipe-path recipe.json
 
 # Tailwind CLI, pinned and checksummed so the build never downloads
 # an unverified binary from build.rs.
@@ -21,7 +21,7 @@ RUN curl -fsSL -o /tailwindcss \
     && echo "${TAILWIND_SHA256}  /tailwindcss" | sha256sum -c - \
     && chmod 0755 /tailwindcss
 
-# Build
+# Build. CI replaces this stage with a bundle it built outside Docker.
 FROM chef AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -39,7 +39,6 @@ COPY --from=planner /app/recipe.json recipe.json
 RUN cargo chef cook --release --recipe-path recipe.json -p web
 
 COPY . .
-COPY --from=planner /app/Cargo.lock Cargo.lock
 RUN rm -f rust-toolchain.toml \
     && topcoat asset bundle --release -p web
 
@@ -47,17 +46,15 @@ RUN rm -f rust-toolchain.toml \
 FROM debian:trixie-slim AS runtime
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates libssl3 \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-RUN groupadd --system zayden && useradd --system --gid zayden zayden
-
-COPY --from=builder /app/target/release/web    /app/web
-COPY --from=builder /app/target/release/assets /app/assets
-
-RUN mkdir -p /app/palworld_uploads \
+RUN groupadd --system zayden && useradd --system --gid zayden zayden \
+    && mkdir -p /app/palworld_uploads \
     && chown -R zayden:zayden /app
+
+COPY --link --chmod=0755 --from=builder /app/target/release/web /app/web
+COPY --link --from=builder /app/target/release/assets /app/assets
 
 ENV DASHBOARD_BIND_ADDR=0.0.0.0:3000
 

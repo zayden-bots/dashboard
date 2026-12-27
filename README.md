@@ -22,7 +22,7 @@ crates such as `accounts`, `youtube`, `patreon`) are git dependencies in the
 root `Cargo.toml`. They track the default branch; `Cargo.lock` pins the commit.
 Give every entry for the same org repository the same ref: two refs make cargo
 treat the crates as different and their types stop matching. CI checks this
-(step "One ref per org repository" in the `deny` job).
+(step "One ref per org repository" in the `lock` job).
 
 ## Commands
 
@@ -152,8 +152,9 @@ with `SQLX_OFFLINE=true` and fetches the org git dependencies from GitHub.
 docker build -f docker/Dockerfile.web -t dashboard .
 ```
 
-CI publishes it as `dashboard`. The `infra` repo's `docker-compose.yml` runs it
-as the `web` service on host port `3100` with `config/zayden.toml` mounted at
+CI publishes it as `dashboard`, with a bundle it built outside Docker in place
+of the `builder` stage. The `infra` repo's `docker-compose.yml` runs it as the
+`web` service on host port `3100` with `config/zayden.toml` mounted at
 `/app/config.toml`.
 
 ## Conventions
@@ -182,18 +183,33 @@ stay stable-parseable, and `.dockerignore` must keep excluding `.cargo/` and
 
 ## CI
 
-`.github/workflows/ci.yml` runs these jobs in parallel: `rustfmt` (nightly),
-workspace `clippy`, workspace tests against a Postgres service, `cargo-deny`
-(plus the one-ref-per-org-repository check), and `sqlx prepare --check`. `web`
-is covered by the workspace `clippy` and `test` jobs. Jobs that compile `web`
-set `TAILWIND_CLI` to a checksummed Tailwind download. Everything except
+`.github/workflows/ci.yml` has a `lock` job, then runs these in parallel:
+`rustfmt` (nightly), workspace `clippy`, workspace tests against a Postgres
+service, `cargo-deny`, `sqlx prepare --check` and `build`. Jobs that compile
+`web` set `TAILWIND_CLI` to a checksummed Tailwind download. Everything except
 `rustfmt` builds on **stable** (`RUSTUP_TOOLCHAIN=stable` outranks
 `rust-toolchain.toml`, and `RUSTFLAGS=""` clears the nightly-only flags in
 `.cargo/config.toml`).
 
-The `images` job in the same workflow builds the `web` release image once
-`rustfmt`, `clippy` and `cargo-deny` pass, and pushes it to GHCR as
-`dashboard` for every event except pull requests.
+The `lock` job runs first and takes seconds: `cargo update schema zayden-app
+accounts` moves the org crates to their newest commits, fails if one org
+repository ends up in the lockfile twice, and hands the result to every other
+job. CI therefore tests what is on the upstream default branches, not the
+commits in the committed `Cargo.lock`.
+
+The Postgres service runs without `fsync`, and the `test` job migrates
+`template1` first. `sqlx` clones each test database from it, so the tests start
+migrated instead of running every migration again.
+
+`build` runs `topcoat asset bundle --release -p web` in a cached
+`rust:1-slim-trixie` container, the distribution the image runs on. `images`
+starts once every other job has passed: it puts that bundle into an image with
+`docker/Dockerfile.web`, compiling nothing, and pushes it to GHCR as `dashboard`
+for every event except pull requests. `TOPCOAT_VERSION` in the workflow and the
+`topcoat-cli` version in the Dockerfile must match.
+
+Only runs on `main` save the build caches; pull requests read them. A push that
+changes nothing but Markdown starts no run.
 
 ## Database
 
