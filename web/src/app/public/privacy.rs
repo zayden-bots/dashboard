@@ -221,9 +221,13 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
                 <li>
                     <strong>"Marketplace: "</strong>
                     "your posts (item, condition, price, country, where you ship to and "
-                    "who pays for shipping), who showed interest in them, and trades: "
+                    "who pays for shipping), when they run out, who showed interest in "
+                    "them and at which price, and trades: "
                     "both members, whether it was confirmed and when. Photos, videos and "
-                    "links go straight to Discord and are not stored. Zayden looks for "
+                    "links go straight to Discord and are not stored. We keep a "
+                    "fingerprint of each, a number that can't be turned back into the "
+                    "file or link, to tell the server's moderators when another member "
+                    "posts the same one. Zayden looks for "
                     "certain words, email addresses and phone numbers in replies to a "
                     "post. A reply that has one is copied to the server's log channel on "
                     "Discord, without the address or number. So is a post that someone "
@@ -711,8 +715,10 @@ async fn retention(cx: &Cx) -> Result<impl View> {
                 </li>
                 <li>"A form you didn't finish is deleted after 24 hours."</li>
                 <li>
-                    "Marketplace posts, the interest in them and their trades are deleted "
-                    "180 days after the post closes. What was posted stays on Discord "
+                    "Marketplace posts, the interest in them, their trades and the "
+                    "fingerprints of their files are deleted "
+                    "180 days after the post closes. A post closes after 30 days without "
+                    "a sign of its owner. What was posted stays on Discord "
                     "until the server deletes it. The record of each confirmed trade is "
                     "kept, with who it was with and when, because it is your history in "
                     "that server."
