@@ -2,7 +2,8 @@ use honeypot::{GuildId, HoneypotConfig, HoneypotSettings};
 use topcoat::context::Cx;
 use twilight_model::channel::ChannelType;
 use twilight_model::id::Id;
-use zayden_app::config::MusicSettingsRow;
+use zayden_app::config::{MarketSettingsRow, MusicSettingsRow};
+use zayden_app::mod_log::{self, Source};
 use zayden_app::state::AppState as ZaydenAppState;
 
 use super::access::admin_app;
@@ -10,9 +11,16 @@ use super::error::{GuildError, server_err};
 use super::form::form_args;
 use super::parse::{parse_flag, parse_id, parse_max_partners, parse_role};
 use super::seat::ZAYDEN_ONLY;
-use crate::auth::{AuthError, GuildIds, guild_client};
+use crate::auth::{
+    AuthError,
+    ForeignIdError,
+    GuildIds,
+    guild_client,
+    list_guild_channels,
+};
 use crate::engagement::EngagementError;
 use crate::engagement::roles::check_role;
+use crate::form::fold;
 
 form_args! {
     ChannelSettingsForm {
@@ -93,6 +101,64 @@ form_args! {
     }
 }
 
+form_args! {
+    MarketplaceSettingsForm {
+        guild,
+        forum_id,
+        trader_role_id,
+        log_channel_id,
+        min_member_days,
+        daily_posts,
+        trial_mode,
+    }
+}
+
+/// A forum tag that marketplace posts can get.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MarketTag {
+    /// Its key in the settings.
+    pub key: &'static str,
+    pub field: &'static str,
+    pub label: &'static str,
+}
+
+const fn tag(
+    key: &'static str,
+    field: &'static str,
+    label: &'static str,
+) -> MarketTag {
+    MarketTag { key, field, label }
+}
+
+pub const MARKET_TAGS: [MarketTag; 13] = [
+    tag("sell", "tag_sell", "Selling"),
+    tag("trade", "tag_trade", "Trading"),
+    tag("buy", "tag_buy", "Buying"),
+    tag("available", "tag_available", "Available"),
+    tag("pending", "tag_pending", "Pending"),
+    tag("closed", "tag_closed", "Closed"),
+    tag("region:north_america", "tag_north_america", "North America"),
+    tag("region:latin_america", "tag_latin_america", "Latin America"),
+    tag("region:europe", "tag_europe", "Europe"),
+    tag("region:middle_east", "tag_middle_east", "Middle East"),
+    tag("region:africa", "tag_africa", "Africa"),
+    tag("region:asia", "tag_asia", "Asia"),
+    tag("region:oceania", "tag_oceania", "Oceania"),
+];
+
+pub type MarketTagIds = [String; MARKET_TAGS.len()];
+
+pub fn read_marketplace_form(
+    pairs: Vec<(String, String)>,
+) -> Result<(MarketplaceSettingsForm, MarketTagIds), GuildError> {
+    let (tags, rest) =
+        pairs.into_iter().partition(|(name, _)| name.starts_with("tag_"));
+    Ok((
+        MarketplaceSettingsForm::from_pairs(rest)?,
+        fold(tags, MARKET_TAGS.map(|tag| tag.field))?,
+    ))
+}
+
 pub const CREATOR_CHANNEL_NAME: &str = "\u{2795} Creator Channel";
 
 /// The limit the column itself checks.
@@ -116,14 +182,23 @@ async fn check_verified_role(
     guild_id: i64,
     [_, _, verified]: RoleIds,
 ) -> Result<(), GuildError> {
-    let Some(role) = verified else {
-        return Ok(());
-    };
     let stored = app.settings.roles.get(guild_id).await.map_err(server_err)?;
-    if stored.verified_role_id == Some(role) {
+    if verified == stored.verified_role_id {
         return Ok(());
     }
+    check_handed_out(cx, guild, guild_id, verified, GuildError::VerifiedRole).await
+}
 
+async fn check_handed_out(
+    cx: &Cx,
+    guild: &str,
+    guild_id: i64,
+    role: Option<i64>,
+    refused: fn(String) -> GuildError,
+) -> Result<(), GuildError> {
+    let Some(role) = role else {
+        return Ok(());
+    };
     check_role(cx, guild, guild_id, ZAYDEN_ONLY, role.cast_unsigned()).await.map_err(
         |error| {
             if let EngagementError::Auth(auth) = error {
@@ -133,7 +208,7 @@ async fn check_verified_role(
             } else if matches!(error, EngagementError::Server(_)) {
                 server_err(error)
             } else {
-                GuildError::VerifiedRole(error.to_string())
+                refused(error.to_string())
             }
         },
     )
@@ -451,6 +526,84 @@ pub async fn save_moderation_settings(
         .await
         .map(|_| ())
         .map_err(server_err)
+}
+
+async fn offered_tags(
+    cx: &Cx,
+    guild: &str,
+    forum: Option<i64>,
+) -> Result<Vec<i64>, GuildError> {
+    let Some(forum) = forum else {
+        return Ok(Vec::new());
+    };
+    let forum = list_guild_channels(cx, guild)
+        .await?
+        .into_iter()
+        .filter(|channel| channel.kind == ChannelType::GuildForum)
+        .find(|channel| parse_id(&channel.id) == Some(forum))
+        .ok_or(AuthError::ForeignId(ForeignIdError::Channel))?;
+    Ok(forum.tags.iter().filter_map(|tag| parse_id(&tag.id)).collect())
+}
+
+pub async fn save_marketplace_settings(
+    cx: &Cx,
+    form: &MarketplaceSettingsForm,
+    tags: &MarketTagIds,
+) -> Result<(), GuildError> {
+    let (guild_id, app) = admin_app(cx, &form.guild).await?;
+
+    let forum_id = parse_id(&form.forum_id);
+    let trader_role_id = parse_id(&form.trader_role_id);
+    let log_channel_id = parse_id(&form.log_channel_id);
+
+    GuildIds::default()
+        .channel(log_channel_id)
+        .role(trader_role_id)
+        .ensure_in(cx, guild_id)
+        .await?;
+    let offered = offered_tags(cx, &form.guild, forum_id).await?;
+    let stored = app.settings.market.get(guild_id).await.map_err(server_err)?;
+    // Those of an earlier forum go, and the bot finds the new ones by name.
+    let (tags, others): (Vec<_>, Vec<_>) = MARKET_TAGS
+        .iter()
+        .zip(tags)
+        .filter_map(|(tag, id)| Some((tag, parse_id(id)?)))
+        .partition(|(_, id)| offered.contains(id));
+    let picked =
+        others.iter().find(|(tag, id)| stored.tags.get(tag.key) != Some(id));
+    if let Some((tag, _)) = picked {
+        return Err(GuildError::OtherForumTag(tag.field));
+    }
+    if trader_role_id != stored.trader_role_id {
+        let refused = GuildError::TraderRole;
+        check_handed_out(cx, &form.guild, guild_id, trader_role_id, refused).await?;
+    }
+
+    let mut conn = app.db.acquire().await.map_err(server_err)?;
+    mod_log::set_channel(&mut conn, guild_id, Source::Marketplace, log_channel_id)
+        .await
+        .map_err(server_err)?;
+    drop(conn);
+
+    app.settings
+        .market
+        .update(guild_id, |p| {
+            p.forum_id = forum_id;
+            p.trader_role_id = trader_role_id;
+            p.min_member_days =
+                MarketSettingsRow::parse_min_member_days(&form.min_member_days);
+            p.daily_posts = MarketSettingsRow::parse_daily_posts(&form.daily_posts);
+            p.trial_mode = parse_flag(&form.trial_mode);
+            p.tags.0 =
+                tags.into_iter().map(|(tag, id)| (tag.key.to_owned(), id)).collect();
+        })
+        .await
+        .map(|_| ())
+        .map_err(|e| GuildError::PartlySaved {
+            saved: "The log channel settings",
+            unsaved: "the other settings",
+            reason: e.to_string(),
+        })
 }
 
 pub async fn save_ai_settings(

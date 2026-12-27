@@ -3,6 +3,7 @@ use deadlock::db::{squad_channel, summary_channel};
 use sqlx::PgPool;
 use topcoat::context::Cx;
 use twilight_http::Client;
+use zayden_app::mod_log::{self, Source};
 use zayden_app::state::AppState as ZaydenAppState;
 
 use super::access::admin_app;
@@ -14,6 +15,7 @@ use super::dto::{
     GeneralSection,
     HoneypotSection,
     LfgSection,
+    MarketplaceSection,
     ModerationSection,
     MusicSection,
     SectionSettings,
@@ -106,6 +108,31 @@ async fn lfg_section(
         channel_id: opt_str(lfg.lfg_channel_id),
         role_id: opt_str(lfg.lfg_role_id),
         scheduled_thread_id: opt_str(lfg.lfg_scheduled_thread_id),
+    })
+}
+
+async fn marketplace_section(
+    app: &ZaydenAppState,
+    guild_id: i64,
+) -> Result<MarketplaceSection, GuildError> {
+    let (market, log_channel) = tokio::join!(
+        app.settings.market.get(guild_id),
+        mod_log::channel(&app.db, guild_id, Source::Marketplace),
+    );
+    let market = market.map_err(server_err)?;
+
+    Ok(MarketplaceSection {
+        forum_id: opt_str(market.forum_id),
+        trader_role_id: opt_str(market.trader_role_id),
+        log_channel_id: opt_str(log_channel.map_err(server_err)?),
+        min_member_days: market.min_member_days.to_string(),
+        daily_posts: market.daily_posts.to_string(),
+        trial_mode: market.trial_mode,
+        tags: market
+            .tags
+            .iter()
+            .map(|(key, id)| (key.clone(), id.to_string()))
+            .collect(),
     })
 }
 
@@ -258,6 +285,9 @@ pub async fn get_section_settings(
             SectionSettings::Honeypot(honeypot_section(app, guild_id).await?)
         },
         "lfg" => SectionSettings::Lfg(lfg_section(app, guild_id).await?),
+        "marketplace" => {
+            SectionSettings::Marketplace(marketplace_section(app, guild_id).await?)
+        },
         "moderation" => {
             SectionSettings::Moderation(moderation_section(app, guild_id).await?)
         },

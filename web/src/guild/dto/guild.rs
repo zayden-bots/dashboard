@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use crate::auth::{ChannelInfo, RoleInfo};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,6 +80,18 @@ pub struct LfgSection {
     pub channel_id: Option<String>,
     pub role_id: Option<String>,
     pub scheduled_thread_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarketplaceSection {
+    pub forum_id: Option<String>,
+    pub trader_role_id: Option<String>,
+    pub log_channel_id: Option<String>,
+    pub min_member_days: String,
+    pub daily_posts: String,
+    pub trial_mode: bool,
+    /// By the keys of `MARKET_TAGS`.
+    pub tags: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,6 +182,7 @@ pub enum SectionSettings {
     Family(FamilySection),
     Honeypot(HoneypotSection),
     Lfg(LfgSection),
+    Marketplace(MarketplaceSection),
     Moderation(ModerationSection),
     Music(MusicSection),
     Patreon(Result<PatreonStatus, String>),

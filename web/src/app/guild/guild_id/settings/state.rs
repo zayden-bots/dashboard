@@ -93,6 +93,7 @@ fn field_of(error: &GuildError) -> Option<String> {
         },
         GuildError::MissingField(name)
         | GuildError::InvalidField(name)
+        | GuildError::OtherForumTag(name)
         | GuildError::Auth(AuthError::ForeignId(ForeignIdError::Tag(name))) => *name,
         GuildError::InvalidWikiUrl | GuildError::WikiUrlScheme => "wiki_url",
         GuildError::InvalidRole
@@ -112,6 +113,7 @@ fn field_of(error: &GuildError) -> Option<String> {
         | GuildError::LinkTooLong => "link",
         GuildError::NoCategory => "temp_voice_category",
         GuildError::VerifiedRole(_) => "verified_role_id",
+        GuildError::TraderRole(_) => "trader_role_id",
         GuildError::MaxPartners => "max_partners",
         GuildError::Auth(_)
         | GuildError::Server(_)

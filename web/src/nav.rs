@@ -88,6 +88,16 @@ const FAMILY: ModuleNav = ModuleNav {
     module_id: Some("family"),
 };
 
+const MARKETPLACE: ModuleNav = ModuleNav {
+    label: "Marketplace",
+    dest: Dest::Section {
+        slug: "marketplace",
+        path: "marketplace",
+        lead: "A forum where members sell, trade and look for hardware.",
+    },
+    module_id: Some("marketplace"),
+};
+
 const SUPPORT: ModuleNav = ModuleNav {
     label: "Support",
     dest: Dest::Section {
@@ -221,7 +231,15 @@ pub struct NavGroup {
 pub const GROUPS: &[NavGroup] = &[
     NavGroup {
         label: "Community",
-        entries: &[GREETINGS, LEVELS, LEADERBOARDS, REWARDS, REACTION_ROLES, FAMILY],
+        entries: &[
+            GREETINGS,
+            LEVELS,
+            LEADERBOARDS,
+            REWARDS,
+            REACTION_ROLES,
+            FAMILY,
+            MARKETPLACE,
+        ],
     },
     NavGroup {
         label: "Support & safety",
@@ -244,6 +262,7 @@ pub const MODULES: &[ModuleNav] = &[
     REWARDS,
     REACTION_ROLES,
     FAMILY,
+    MARKETPLACE,
     SUPPORT,
     HONEYPOT,
     MODERATION,

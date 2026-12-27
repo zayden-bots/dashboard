@@ -37,6 +37,7 @@ fn every_section_resolves_to_its_feature_page() {
         ("family", "family"),
         ("honeypot", "honeypot"),
         ("lfg", "lfg"),
+        ("marketplace", "marketplace"),
         ("moderation", "moderation"),
         ("music", "music"),
         ("patreon", "patreon"),
@@ -95,6 +96,7 @@ fn the_module_list_keeps_its_labels_links_and_order() {
         ("Rewards", "/guild/7/rewards", None),
         ("Reaction roles", "/guild/7/reaction-roles", None),
         ("Family", "/guild/7/family", Some("family")),
+        ("Marketplace", "/guild/7/marketplace", Some("marketplace")),
         ("Support", "/guild/7/support", Some("ticket")),
         ("Honeypot", "/guild/7/honeypot", Some("honeypot")),
         ("Moderation", "/guild/7/moderation", Some("moderation")),
@@ -140,7 +142,8 @@ fn the_groups_hold_every_entry_after_server_settings_in_order() {
             "Leaderboards",
             "Rewards",
             "Reaction roles",
-            "Family"
+            "Family",
+            "Marketplace"
         ]),
         ("Support & safety", vec!["Support", "Honeypot", "Moderation"]),
         ("Voice & games", vec![
@@ -175,6 +178,7 @@ fn every_entry_keeps_its_lead() {
         ("Rewards", ""),
         ("Reaction roles", ""),
         ("Family", "Limits for the family and relationship commands."),
+        ("Marketplace", "A forum where members sell, trade and look for hardware."),
         (
             "Support",
             "Tickets, FAQ and suggestions - where they live and who gets pinged.",
@@ -231,6 +235,7 @@ fn configure_links_follow_the_module_id() {
         "family",
         "greetings",
         "honeypot",
+        "marketplace",
         "moderation",
         "music",
         "party",
@@ -250,6 +255,7 @@ fn configure_links_follow_the_module_id() {
         Some("Family"),
         Some("Greetings"),
         Some("Honeypot"),
+        Some("Marketplace"),
         Some("Moderation"),
         Some("Music"),
         Some("Party games"),

@@ -8,6 +8,7 @@
 //! request. Stored settings are read directly before the markup is checked,
 //! so a database fault fails with its own error.
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -30,6 +31,7 @@ use twilight_model::user::CurrentUserGuild;
 use web::auth::SessionUser;
 use web::components::brand::LOGO;
 use web::document::{PENDING_SUBMIT, STYLESHEET};
+use web::guild::settings::MARKET_TAGS;
 use web::state::{DiscordState, SessionIdentity, SessionUsersCache, WebState};
 use zayden_app::applications::Slot;
 use zayden_app::config::BotConfig;
@@ -748,6 +750,25 @@ async fn every_page_renders_its_stored_settings(
         "honeypot-settings-exempt-role-id",
     ]);
 
+    let html = app.page("/guild/7/marketplace").await.unwrap();
+    assert!(html.contains(&title("Marketplace")), "{html}");
+    let main = main_content(&html);
+    assert_eq!(value(main, "marketplace-settings-min-member-days"), Some("30"));
+    assert_eq!(value(main, "marketplace-settings-daily-posts"), Some("3"));
+    assert_eq!(selected(main, "marketplace-settings-trial-mode"), Some("true"));
+    assert_eq!(selected(main, "marketplace-settings-log-channel-id"), Some(""));
+    assert_labelled(main, &[
+        "marketplace-settings-forum-id",
+        "marketplace-settings-trader-role-id",
+        "marketplace-settings-log-channel-id",
+        "marketplace-settings-min-member-days",
+        "marketplace-settings-daily-posts",
+        "marketplace-settings-trial-mode",
+        "marketplace-settings-tag-sell",
+        "marketplace-settings-tag-oceania",
+    ]);
+    assert_eq!(duplicate_ids(&html), Vec::<String>::new());
+
     settings
         .lfg
         .update(7, |p| {
@@ -1115,6 +1136,87 @@ async fn temp_voice_keeps_the_roles_that_can_make_channels_persistent(
 }
 
 #[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_marketplace_keeps_its_tags_and_its_log_channel(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    let forum = r#"{"id":"104","type":15,"name":"market","position":1,"guild_id":"7","available_tags":[{"id":"600","name":"Selling","moderated":false,"emoji_id":null,"emoji_name":null}]}"#;
+    let other = forum.replace("104", "105").replace("600", "700");
+    let channels = list(&[channel_json(100, "log", 0, 0), forum.to_owned(), other]);
+    app.discord.reply("GET", "/guilds/7/channels", 200, &channels);
+    let settings = &app.app.settings.market;
+    settings.update(7, |p| p.trader_role_id = Some(201)).await.unwrap();
+    let filled = |forum: u64, role: u64, log: &str, sell: &str| {
+        let tags = MARKET_TAGS.map(|tag| {
+            let id = if tag.key == "sell" { sell } else { "" };
+            format!("&{}={id}", tag.field)
+        });
+        format!(
+            "guild=7&forum_id={forum}&trader_role_id={role}&log_channel_id={log}&min_member_days=999&daily_posts=0&trial_mode=false{}",
+            tags.concat()
+        )
+    };
+    let body = |role, log, sell| filled(104, role, log, sell);
+    let path = "/guild/7/marketplace";
+    let done = "/guild/7/marketplace#marketplace-settings";
+
+    let html = app.redirected(path, &body(201, "100", "600"), done).await.unwrap();
+
+    assert_eq!(
+        bar_flash(&html, "marketplace-settings"),
+        Some("Marketplace settings saved.")
+    );
+    let saved = settings.get(7).await.unwrap();
+    assert_eq!((saved.forum_id, saved.trader_role_id), (Some(104), Some(201)));
+    assert_eq!((saved.min_member_days, saved.daily_posts), (365, 1));
+    assert!(!saved.trial_mode);
+    assert_eq!(*saved.tags, BTreeMap::from([("sell".to_owned(), 600)]));
+    assert_eq!(selected(&html, "marketplace-settings-tag-sell"), Some("600"));
+    assert_eq!(selected(&html, "marketplace-settings-log-channel-id"), Some("100"));
+
+    let html = app.redirected(path, &body(201, "", ""), done).await.unwrap();
+    assert_eq!(selected(&html, "marketplace-settings-log-channel-id"), Some(""));
+    assert_eq!(*settings.get(7).await.unwrap().tags, BTreeMap::new());
+
+    let refused = StatusCode::UNPROCESSABLE_ENTITY;
+    for tag in ["601", "700"] {
+        let html = app.submit(path, &body(201, "", tag), refused).await.unwrap();
+        assert_eq!(
+            field_error(&html, "marketplace-settings-tag-sell"),
+            Some("that tag isn't in the forum you picked")
+        );
+    }
+    app.submit(path, &filled(100, 201, "", ""), refused).await.unwrap();
+    assert_eq!(settings.get(7).await.unwrap().forum_id, Some(104));
+
+    // The saved tag of the old forum is still in the form.
+    app.redirected(path, &body(201, "", "600"), done).await.unwrap();
+    app.redirected(path, &filled(105, 201, "", "600"), done).await.unwrap();
+    let saved = settings.get(7).await.unwrap();
+    assert_eq!(saved.forum_id, Some(105));
+    assert_eq!(*saved.tags, BTreeMap::new());
+
+    // The member manages the server but not its roles.
+    let html = app.submit(path, &body(200, "", ""), refused).await.unwrap();
+    assert_eq!(
+        field_error(&html, "marketplace-settings-trader-role-id"),
+        Some("You need the Manage Roles permission to set up roles.")
+    );
+    assert_eq!(settings.get(7).await.unwrap().trader_role_id, Some(201));
+    pool.close().await;
+}
+
+#[test]
+fn the_tags_are_those_the_marketplace_uses() {
+    let used: Vec<_> = marketplace::setup::tag_uses().collect();
+    let shown: Vec<_> = MARKET_TAGS.iter().map(|tag| (tag.key, tag.label)).collect();
+
+    assert_eq!(shown, used);
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
 async fn only_a_newly_picked_verified_role_has_to_be_assignable(
     options: PgPoolOptions,
     connect: PgConnectOptions,
@@ -1397,6 +1499,7 @@ async fn the_header_switch_turns_a_command_module_on_and_off(
     for (path, page, label) in [
         ("/guild/7/family/module", "/guild/7/family", "Family"),
         ("/guild/7/honeypot/module", "/guild/7/honeypot", "Honeypot"),
+        ("/guild/7/marketplace/module", "/guild/7/marketplace", "Marketplace"),
         ("/guild/7/moderation/module", "/guild/7/moderation", "Moderation"),
     ] {
         let html = app.redirected(path, "guild=7&enabled=true", page).await.unwrap();

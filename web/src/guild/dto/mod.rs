@@ -15,6 +15,7 @@ pub use guild::{
     HelperLinkInfo,
     HoneypotSection,
     LfgSection,
+    MarketplaceSection,
     ModerationSection,
     MusicSection,
     PatreonStatus,

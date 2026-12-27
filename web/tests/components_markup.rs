@@ -427,6 +427,7 @@ fn module_icons_and_tints_follow_the_module_id() {
         ("marathon", Icon::Trophy, "#f59e0b"),
         ("gambling", Icon::Dice, "#f472b6"),
         ("family", Icon::Heart, "#fb7185"),
+        ("marketplace", Icon::Users, "#4ade80"),
         ("ticket", Icon::Ticket, "#38bdf8"),
         ("honeypot", Icon::Shield, "#fbbf24"),
         ("moderation", Icon::Shield, "#f87171"),

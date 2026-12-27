@@ -30,6 +30,10 @@ pub enum GuildError {
     InvalidRole,
     #[error("{0}")]
     VerifiedRole(String),
+    #[error("{0}")]
+    TraderRole(String),
+    #[error("that tag isn't in the forum you picked")]
+    OtherForumTag(&'static str),
     #[error("that role is already a support role")]
     DuplicateSupportRole,
     #[error("that role is already pinged")]

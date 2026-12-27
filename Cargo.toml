@@ -158,6 +158,7 @@ gambling = { git = "https://github.com/zayden-bots/modules" }
 gold-star = { git = "https://github.com/zayden-bots/modules" }
 greetings = { git = "https://github.com/zayden-bots/modules" }
 honeypot = { git = "https://github.com/zayden-bots/modules" }
+marketplace = { git = "https://github.com/zayden-bots/modules" }
 hosting = { git = "https://github.com/zayden-bots/modules" }
 jellyfin = { git = "https://github.com/zayden-bots/modules" }
 leaderboard = { git = "https://github.com/zayden-bots/modules" }

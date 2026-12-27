@@ -782,7 +782,7 @@ async fn privacy_lists_its_sections_in_order() {
 
     assert_eq!(vec!["Privacy Policy"], texts(main, "h1"));
     assert!(main.contains(
-        r#"<h1>Privacy Policy</h1><p class="legal-updated">Last updated: 23 December 2026</p><p class="legal-lead">"#
+        r#"<h1>Privacy Policy</h1><p class="legal-updated">Last updated: 27 December 2026</p><p class="legal-lead">"#
     ));
     assert_eq!(
         [
@@ -854,11 +854,11 @@ async fn privacy_markup_counts() {
     let html = page_html("/privacy").await.unwrap();
     let main = between(&html, LEGAL_MAIN, "</main>").unwrap();
 
-    assert_eq!(49, count(main, "<strong>"));
+    assert_eq!(53, count(main, "<strong>"));
     assert_eq!(3, count(main, "<strong>kilooscarsix@gmail.com</strong>"));
     assert_eq!(2, count(main, "<code>"));
     assert_eq!(13, count(main, "<ul>"));
-    assert_eq!(86, count(main, "<li>"));
+    assert_eq!(92, count(main, "<li>"));
     assert_eq!(2, count(main, "class=\"legal-callout\""));
     assert_eq!(1, count(main, "class=\"legal-lead\""));
     assert!(!main.contains("mailto:"));

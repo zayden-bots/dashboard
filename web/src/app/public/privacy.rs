@@ -7,7 +7,7 @@ use topcoat::view::{View, component, view};
 use super::PRIVACY_TITLE;
 use super::legal::{contact_email, legal_document};
 
-const UPDATED: &str = "23 December 2026";
+const UPDATED: &str = "27 December 2026";
 
 const DESCRIPTION: &str = "What data Zayden and its dashboard collect, why, how long it is kept, and how to have it removed.";
 
@@ -146,7 +146,8 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
             <h2>"Data stored by each feature"</h2>
             <p>
                 "Zayden only stores data for the features a server uses. Zayden does "
-                "not keep a copy of ordinary chat messages."
+                "not keep a copy of ordinary chat messages. The one exception is what "
+                "members write in a marketplace forum, as described under Marketplace."
             </p>
             <ul>
                 <li>
@@ -218,6 +219,29 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
                     "joined, and the time zone you set."
                 </li>
                 <li>
+                    <strong>"Marketplace: "</strong>
+                    "your posts (item, condition, price, country, where you ship to and "
+                    "who pays for shipping), who showed interest in them, and trades: "
+                    "both members, whether it was confirmed and when. Photos, videos and "
+                    "links go straight to Discord and are not stored. Zayden looks for "
+                    "certain words, email addresses and phone numbers in replies to a "
+                    "post. A reply that has one is copied to the server's log channel on "
+                    "Discord, without the address or number. So is a post that someone "
+                    "makes there without the form. New posts, edits, trades and reports go "
+                    "to that channel too, so the server's moderators can see them."
+                </li>
+                <li>
+                    <strong>"Confirmed trades: "</strong>
+                    "for each trade that the other person confirmed: your user ID, "
+                    "theirs, whether you sold, bought or traded, and when. If a "
+                    "moderator cancels one, who did it and why."
+                </li>
+                <li>
+                    <strong>"Forms: "</strong>
+                    "what you typed in a marketplace form, so you can correct or finish "
+                    "it."
+                </li>
+                <li>
                     <strong>"Temporary voice channels: "</strong>
                     "the channel owner, trusted and invited members, the channel "
                     "password if you set one, and whether the channel persists."
@@ -236,7 +260,8 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
                     "username, the type, points, reason and date. When staff lift a ban, "
                     "we store when and how many points are left. Moderators can also "
                     "stop a member from moving coins, earning XP, being named on "
-                    "leaderboards or making suggestions in their server. For that we "
+                    "leaderboards, making suggestions or using the marketplace in their "
+                    "server. For that we "
                     "store the member's and the moderator's IDs, what was restricted, "
                     "the reason, when it started and when it ends."
                 </li>
@@ -273,9 +298,19 @@ async fn visibility(cx: &Cx) -> Result<impl View> {
                     <strong>"Profile card: "</strong>
                     "anyone in a server with you can open your card there. It shows your "
                     "level, casino balance, counting, arcade and trivia scores, gold "
-                    "stars, family, badges and leaderboard wins unless you turn them "
+                    "stars, confirmed trades, family, badges and leaderboard wins unless you turn them "
                     "off. Your watch streak, Deadlock rank and linked accounts stay "
                     "hidden unless you turn them on."
+                </li>
+                <li>
+                    <strong>"Trade history: "</strong>
+                    "your marketplace posts show how many trades others confirmed, with "
+                    "how many different people, and when you joined the server. Everyone "
+                    "who can see the post sees this. If you turn it off, the post says "
+                    "that your trade history is hidden. When a trade is waiting for an "
+                    "answer, the question and the answer appear in the post too, with "
+                    "both names. The server's moderators see the numbers of both members "
+                    "in its log channel, even if you turned this off."
                 </li>
                 <li>
                     <strong>"Leaderboards: "</strong>
@@ -285,8 +320,8 @@ async fn visibility(cx: &Cx) -> Result<impl View> {
                 </li>
                 <li>
                     <strong>"Direct messages: "</strong>
-                    "Zayden sends you counting notices, group reminders and voice "
-                    "invites unless you turn them off."
+                    "Zayden sends you counting notices, group reminders, voice invites "
+                    "and questions about marketplace trades unless you turn them off."
                 </li>
                 <li>
                     <strong>"Trivia about what you watch: "</strong>
@@ -673,6 +708,14 @@ async fn retention(cx: &Cx) -> Result<impl View> {
                 <li>
                     "A restriction set by a moderator is deleted when it is lifted, or "
                     "within an hour of ending."
+                </li>
+                <li>"A form you didn't finish is deleted after 24 hours."</li>
+                <li>
+                    "Marketplace posts, the interest in them and their trades are deleted "
+                    "180 days after the post closes. What was posted stays on Discord "
+                    "until the server deletes it. The record of each confirmed trade is "
+                    "kept, with who it was with and when, because it is your history in "
+                    "that server."
                 </li>
                 <li>
                     "The Google access token is revoked and discarded at connect time."
