@@ -140,7 +140,7 @@ jobs:
           dir="$(cargo metadata --format-version 1 --locked \
             | jq -r '.packages[] | select(.name == "schema") | .manifest_path | rtrimstr("/Cargo.toml")')"
           sqlx migrate run --source "$dir/migrations"
-      - run: cargo test --workspace --all-targets --locked
+      - run: cargo test --workspace --all-targets --locked --no-fail-fast
 
   deny:
     name: cargo-deny (licenses + advisories)
