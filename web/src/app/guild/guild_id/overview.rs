@@ -57,7 +57,14 @@ const RACK: &[RackGroup] = &[
     RackGroup {
         slug: "community",
         title: "Community",
-        modules: &["greetings", "family", "gambling", "misc"],
+        modules: &[
+            "greetings",
+            "family",
+            "marketplace",
+            "gambling",
+            "punishment",
+            "misc",
+        ],
     },
     RackGroup {
         slug: "support",
@@ -66,10 +73,18 @@ const RACK: &[RackGroup] = &[
     },
     RackGroup {
         slug: "voice",
-        title: "Voice & games",
-        modules: &[
-            "music", "jellyfin", "palworld", "marathon", "deadlock", "hosting",
-        ],
+        title: "Voice & media",
+        modules: &["music", "jellyfin"],
+    },
+    RackGroup {
+        slug: "fun",
+        title: "Fun & minigames",
+        modules: &["party", "arcade", "counting", "discover"],
+    },
+    RackGroup {
+        slug: "video-games",
+        title: "Video games",
+        modules: &["deadlock", "marathon", "palworld", "hosting"],
     },
     RackGroup {
         slug: "integrations",

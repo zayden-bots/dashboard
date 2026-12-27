@@ -36,11 +36,12 @@ use web::components::brand::LOGO;
 use web::components::nav_sheet::SHEET_ID;
 use web::components::server_plate::{FILTER_THRESHOLD, PANEL_ID};
 use web::document::{PENDING_SUBMIT, STYLESHEET};
-use web::nav::{GENERAL, MODULES};
+use web::nav::{GENERAL, GROUPS, MODULES};
 use web::state::{DiscordState, SessionIdentity, SessionUsersCache, WebState};
 use zayden_app::applications::Slot;
 use zayden_app::config::BotConfig;
 use zayden_app::entitlement::{EntitlementScope, Tier};
+use zayden_app::modules;
 use zayden_app::state::AppState as ZaydenAppState;
 
 mod canonical;
@@ -472,6 +473,13 @@ fn row() -> String {
     format!(r#"<li class="{RACK_ROW}">"#)
 }
 
+fn rack_rows<'a>(html: &'a str, title: &str) -> Option<&'a str> {
+    let heading =
+        format!(r#"{}</h2><ul class="rack">"#, title.replace('&', "&amp;"));
+    let (_, rest) = html.split_once(&heading)?;
+    rest.split_once("</section>").map(|(rows, _)| rows)
+}
+
 fn lamp_dot(on: bool) -> String {
     if on { format!("lamp-on {LAMP_DOT}") } else { LAMP_OFF.to_owned() }
 }
@@ -645,7 +653,7 @@ async fn the_rail_and_sheet_mark_a_settings_page_current_and_label_their_groups(
     );
     for prefix in ["rail", "sheet"] {
         assert!(html.contains(&format!(
-            r#"<p class="{NAV_HEADING}" id="{prefix}-voice---games">Voice &amp; games</p><ul class="{NAV_LIST}" aria-labelledby="{prefix}-voice---games">"#
+            r#"<p class="{NAV_HEADING}" id="{prefix}-voice---media">Voice &amp; media</p><ul class="{NAV_LIST}" aria-labelledby="{prefix}-voice---media">"#
         )), "{prefix}: {html}");
     }
     assert!(html.contains(&format!(
@@ -742,8 +750,14 @@ async fn the_guild_frame_wraps_the_overview_and_nested_pages(
         nav_link("/guild/7/settings", Some(SETTINGS), "Server settings", false),
         nav_link("/guild/7/greetings", None, "Greetings", false),
     ))), "{html}");
-    for heading in ["community", "support---safety", "voice---games", "integrations"]
-    {
+    for heading in [
+        "community",
+        "support---safety",
+        "voice---media",
+        "fun---minigames",
+        "video-games",
+        "integrations",
+    ] {
         for prefix in ["rail", "sheet"] {
             assert!(
                 html.contains(&format!(r#"id="{prefix}-{heading}""#)),
@@ -774,7 +788,9 @@ async fn the_guild_frame_wraps_the_overview_and_nested_pages(
     );
     for (group, heading, title) in [
         ("support", "support---safety", "Support &amp; safety"),
-        ("voice", "voice---games", "Voice &amp; games"),
+        ("voice", "voice---media", "Voice &amp; media"),
+        ("fun", "fun---minigames", "Fun &amp; minigames"),
+        ("video-games", "video-games", "Video games"),
         ("integrations", "integrations", "Integrations"),
     ] {
         assert!(
@@ -783,6 +799,18 @@ async fn the_guild_frame_wraps_the_overview_and_nested_pages(
             )),
             "{group}: {html}"
         );
+    }
+    assert!(!html.contains("modules-other"), "{html}");
+    for group in GROUPS {
+        let rows = rack_rows(&html, group.label).unwrap();
+        for id in group.entries.iter().filter_map(|entry| entry.module_id) {
+            let label = modules::find(id).unwrap().label.replace('&', "&amp;");
+            assert!(
+                rows.contains(&format!(">{label}</a></h3>")),
+                "{id} is not under {}: {rows}",
+                group.label
+            );
+        }
     }
     assert_eq!(count(&html, &row()), 22, "{html}");
     assert_eq!(count(&html, NOT_SYNCED), 18, "{html}");

@@ -245,12 +245,12 @@ pub const GROUPS: &[NavGroup] = &[
         label: "Support & safety",
         entries: &[SUPPORT, HONEYPOT, MODERATION],
     },
+    NavGroup { label: "Voice & media", entries: &[MUSIC, TEMP_VOICE] },
     NavGroup {
-        label: "Voice & games",
-        entries: &[
-            MUSIC, TEMP_VOICE, LFG, PARTY, ARCADE, COUNTING, DISCOVER, DEADLOCK,
-        ],
+        label: "Fun & minigames",
+        entries: &[PARTY, ARCADE, COUNTING, DISCOVER],
     },
+    NavGroup { label: "Video games", entries: &[LFG, DEADLOCK] },
     NavGroup { label: "Integrations", entries: &[AI_CHAT, PATREON, YOUTUBE] },
 ];
 
@@ -268,11 +268,11 @@ pub const MODULES: &[ModuleNav] = &[
     MODERATION,
     MUSIC,
     TEMP_VOICE,
-    LFG,
     PARTY,
     ARCADE,
     COUNTING,
     DISCOVER,
+    LFG,
     DEADLOCK,
     AI_CHAT,
     PATREON,
