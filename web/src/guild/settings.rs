@@ -107,6 +107,8 @@ form_args! {
         forum_id,
         trader_role_id,
         log_channel_id,
+        report_channel_id,
+        report_role_id,
         min_member_days,
         daily_posts,
         trial_mode,
@@ -555,10 +557,14 @@ pub async fn save_marketplace_settings(
     let forum_id = parse_id(&form.forum_id);
     let trader_role_id = parse_id(&form.trader_role_id);
     let log_channel_id = parse_id(&form.log_channel_id);
+    let report_channel_id = parse_id(&form.report_channel_id);
+    let report_role_id = parse_id(&form.report_role_id);
 
     GuildIds::default()
         .channel(log_channel_id)
+        .channel(report_channel_id)
         .role(trader_role_id)
+        .role(report_role_id)
         .ensure_in(cx, guild_id)
         .await?;
     let offered = offered_tags(cx, &form.guild, forum_id).await?;
@@ -579,17 +585,26 @@ pub async fn save_marketplace_settings(
         check_handed_out(cx, &form.guild, guild_id, trader_role_id, refused).await?;
     }
 
-    let mut conn = app.db.acquire().await.map_err(server_err)?;
-    mod_log::set_channel(&mut conn, guild_id, Source::Marketplace, log_channel_id)
+    let mut tx = app.db.begin().await.map_err(server_err)?;
+    mod_log::set_channel(&mut tx, guild_id, Source::Marketplace, log_channel_id)
         .await
         .map_err(server_err)?;
-    drop(conn);
+    mod_log::set_own_channel(
+        &mut tx,
+        guild_id,
+        Source::MarketplaceReports,
+        report_channel_id,
+    )
+    .await
+    .map_err(server_err)?;
+    tx.commit().await.map_err(server_err)?;
 
     app.settings
         .market
         .update(guild_id, |p| {
             p.forum_id = forum_id;
             p.trader_role_id = trader_role_id;
+            p.report_role_id = report_role_id;
             p.min_member_days =
                 MarketSettingsRow::parse_min_member_days(&form.min_member_days);
             p.daily_posts = MarketSettingsRow::parse_daily_posts(&form.daily_posts);

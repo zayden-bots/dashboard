@@ -35,6 +35,7 @@ use web::guild::settings::MARKET_TAGS;
 use web::state::{DiscordState, SessionIdentity, SessionUsersCache, WebState};
 use zayden_app::applications::Slot;
 use zayden_app::config::BotConfig;
+use zayden_app::mod_log::{self, Source};
 use zayden_app::state::AppState as ZaydenAppState;
 
 mod canonical;
@@ -757,10 +758,14 @@ async fn every_page_renders_its_stored_settings(
     assert_eq!(value(main, "marketplace-settings-daily-posts"), Some("3"));
     assert_eq!(selected(main, "marketplace-settings-trial-mode"), Some("true"));
     assert_eq!(selected(main, "marketplace-settings-log-channel-id"), Some(""));
+    assert_eq!(selected(main, "marketplace-settings-report-channel-id"), Some(""));
+    assert_eq!(selected(main, "marketplace-settings-report-role-id"), Some(""));
     assert_labelled(main, &[
         "marketplace-settings-forum-id",
         "marketplace-settings-trader-role-id",
         "marketplace-settings-log-channel-id",
+        "marketplace-settings-report-channel-id",
+        "marketplace-settings-report-role-id",
         "marketplace-settings-min-member-days",
         "marketplace-settings-daily-posts",
         "marketplace-settings-trial-mode",
@@ -1154,7 +1159,7 @@ async fn the_marketplace_keeps_its_tags_and_its_log_channel(
             format!("&{}={id}", tag.field)
         });
         format!(
-            "guild=7&forum_id={forum}&trader_role_id={role}&log_channel_id={log}&min_member_days=999&daily_posts=0&trial_mode=false{}",
+            "guild=7&forum_id={forum}&trader_role_id={role}&log_channel_id={log}&report_channel_id=&report_role_id=&min_member_days=999&daily_posts=0&trial_mode=false{}",
             tags.concat()
         )
     };
@@ -1205,6 +1210,64 @@ async fn the_marketplace_keeps_its_tags_and_its_log_channel(
         Some("You need the Manage Roles permission to set up roles.")
     );
     assert_eq!(settings.get(7).await.unwrap().trader_role_id, Some(201));
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_marketplace_reports_can_have_their_own_channel_and_role(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    let settings = &app.app.settings.market;
+    let body = |log: &str, reports: &str, role: &str| {
+        let tags = MARKET_TAGS.map(|tag| format!("&{}=", tag.field));
+        format!(
+            "guild=7&forum_id=&trader_role_id=&log_channel_id={log}&report_channel_id={reports}&report_role_id={role}&min_member_days=30&daily_posts=3&trial_mode=true{}",
+            tags.concat()
+        )
+    };
+    let stored = async || {
+        let reports = Source::MarketplaceReports;
+        (
+            mod_log::channel(&pool, 7, Source::Marketplace).await.unwrap(),
+            mod_log::own_channel(&pool, 7, reports).await.unwrap(),
+            mod_log::channel(&pool, 7, reports).await.unwrap(),
+            settings.get(7).await.unwrap().report_role_id,
+        )
+    };
+    let shown = |html: &str| {
+        ["log-channel-id", "report-channel-id", "report-role-id"].map(|field| {
+            selected(html, &format!("marketplace-settings-{field}"))
+                .map(str::to_owned)
+        })
+    };
+    let path = "/guild/7/marketplace";
+    let done = "/guild/7/marketplace#marketplace-settings";
+
+    // The member could not hand out role 200, and mentioning it needs no such right.
+    let html = app.redirected(path, &body("100", "101", "200"), done).await.unwrap();
+    assert_eq!(stored().await, (Some(100), Some(101), Some(101), Some(200)));
+    assert_eq!(shown(&html), ["100", "101", "200"].map(|id| Some(id.to_owned())));
+
+    let html = app.redirected(path, &body("100", "", "200"), done).await.unwrap();
+    assert_eq!(stored().await, (Some(100), None, Some(100), Some(200)));
+    assert_eq!(shown(&html), ["100", "", "200"].map(|id| Some(id.to_owned())));
+
+    let html = app.redirected(path, &body("", "101", ""), done).await.unwrap();
+    assert_eq!(stored().await, (None, Some(101), Some(101), None));
+    assert_eq!(shown(&html), ["", "101", ""].map(|id| Some(id.to_owned())));
+
+    for (body, reason) in [
+        (body("100", "999", "200"), "Not saved: that channel is not in this server"),
+        (body("100", "100", "999"), "Not saved: that role is not in this server"),
+    ] {
+        let html =
+            app.submit(path, &body, StatusCode::UNPROCESSABLE_ENTITY).await.unwrap();
+        assert_eq!(summary(&html, "marketplace-settings"), Some(reason));
+        assert_eq!(stored().await, (None, Some(101), Some(101), None));
+    }
     pool.close().await;
 }
 

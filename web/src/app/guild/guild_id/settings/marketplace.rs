@@ -138,11 +138,14 @@ pub(super) async fn tab(
                     ),
                     options: roles(lists),
                     help: Some(
-                        "Members get it with the Get access button. Only this role should be able to send messages in posts.",
+                        "Members get it the first time they press Sell, Trade, Buy or I'm interested, once they have been here long enough. Only this role should be able to send messages in posts.",
                     ),
                     error: sent.error("trader_role_id")
                 )
                 <p class="field-hint">(ROLE_ORDER_NOTE)</p>
+            </fieldset>
+            <fieldset class="settings-section">
+                <legend>"Logs and reports"</legend>
                 select_row(
                     form: FORM,
                     name: "log_channel_id",
@@ -153,9 +156,37 @@ pub(super) async fn tab(
                     ),
                     options: channels(lists, LOG_KINDS),
                     help: Some(
-                        "Reports, flagged replies, trades and edits go here. Without it, members can't report a post. Only moderators should see this channel.",
+                        "Flagged replies, trades and edits go here, and reports unless you pick a channel for them. Only moderators should see it.",
                     ),
                     error: sent.error("log_channel_id")
+                )
+                select_row(
+                    form: FORM,
+                    name: "report_channel_id",
+                    label: "Channel for reports",
+                    selected: sent.value(
+                        "report_channel_id",
+                        settings.report_channel_id.as_deref(),
+                    ),
+                    options: channels(lists, LOG_KINDS),
+                    help: Some(
+                        "Keeps reports apart from the rest of the log. Without one they go to the log channel, and with neither, members can't report a post.",
+                    ),
+                    error: sent.error("report_channel_id")
+                )
+                select_row(
+                    form: FORM,
+                    name: "report_role_id",
+                    label: "Role for reports",
+                    selected: sent.value(
+                        "report_role_id",
+                        settings.report_role_id.as_deref(),
+                    ),
+                    options: roles(lists),
+                    help: Some(
+                        "Zayden mentions this role with every report. Allow anyone to mention it, or give Zayden the permission to mention all roles.",
+                    ),
+                    error: sent.error("report_role_id")
                 )
             </fieldset>
             <fieldset class="settings-section">

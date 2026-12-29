@@ -87,6 +87,8 @@ pub struct MarketplaceSection {
     pub forum_id: Option<String>,
     pub trader_role_id: Option<String>,
     pub log_channel_id: Option<String>,
+    pub report_channel_id: Option<String>,
+    pub report_role_id: Option<String>,
     pub min_member_days: String,
     pub daily_posts: String,
     pub trial_mode: bool,

@@ -782,7 +782,7 @@ async fn privacy_lists_its_sections_in_order() {
 
     assert_eq!(vec!["Privacy Policy"], texts(main, "h1"));
     assert!(main.contains(
-        r#"<h1>Privacy Policy</h1><p class="legal-updated">Last updated: 27 December 2026</p><p class="legal-lead">"#
+        r#"<h1>Privacy Policy</h1><p class="legal-updated">Last updated: 28 December 2026</p><p class="legal-lead">"#
     ));
     assert_eq!(
         [

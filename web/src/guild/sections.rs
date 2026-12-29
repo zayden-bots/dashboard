@@ -115,9 +115,10 @@ async fn marketplace_section(
     app: &ZaydenAppState,
     guild_id: i64,
 ) -> Result<MarketplaceSection, GuildError> {
-    let (market, log_channel) = tokio::join!(
+    let (market, log_channel, report_channel) = tokio::join!(
         app.settings.market.get(guild_id),
         mod_log::channel(&app.db, guild_id, Source::Marketplace),
+        mod_log::own_channel(&app.db, guild_id, Source::MarketplaceReports),
     );
     let market = market.map_err(server_err)?;
 
@@ -125,6 +126,8 @@ async fn marketplace_section(
         forum_id: opt_str(market.forum_id),
         trader_role_id: opt_str(market.trader_role_id),
         log_channel_id: opt_str(log_channel.map_err(server_err)?),
+        report_channel_id: opt_str(report_channel.map_err(server_err)?),
+        report_role_id: opt_str(market.report_role_id),
         min_member_days: market.min_member_days.to_string(),
         daily_posts: market.daily_posts.to_string(),
         trial_mode: market.trial_mode,

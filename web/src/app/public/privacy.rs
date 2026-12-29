@@ -7,7 +7,7 @@ use topcoat::view::{View, component, view};
 use super::PRIVACY_TITLE;
 use super::legal::{contact_email, legal_document};
 
-const UPDATED: &str = "27 December 2026";
+const UPDATED: &str = "28 December 2026";
 
 const DESCRIPTION: &str = "What data Zayden and its dashboard collect, why, how long it is kept, and how to have it removed.";
 
@@ -223,7 +223,8 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
                     "your posts (item, condition, price, country, where you ship to and "
                     "who pays for shipping), when they run out, who showed interest in "
                     "them and at which price, and trades: "
-                    "both members, whether it was confirmed and when. Photos, videos and "
+                    "both members, which of them named it, whether it was confirmed and "
+                    "when. Photos, videos and "
                     "links go straight to Discord and are not stored. We keep a "
                     "fingerprint of each, a number that can't be turned back into the "
                     "file or link, to tell the server's moderators when another member "
@@ -232,7 +233,8 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
                     "post. A reply that has one is copied to the server's log channel on "
                     "Discord, without the address or number. So is a post that someone "
                     "makes there without the form. New posts, edits, trades and reports go "
-                    "to that channel too, so the server's moderators can see them."
+                    "to that channel too, or reports to one of their own, so the server's "
+                    "moderators can see them."
                 </li>
                 <li>
                     <strong>"Confirmed trades: "</strong>
