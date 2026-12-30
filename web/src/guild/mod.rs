@@ -9,6 +9,7 @@ mod error;
 pub mod faq;
 mod form;
 pub mod kofi;
+pub mod logs;
 pub mod modules;
 pub mod parse;
 pub mod patreon;

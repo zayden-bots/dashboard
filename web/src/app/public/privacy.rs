@@ -7,7 +7,7 @@ use topcoat::view::{View, component, view};
 use super::PRIVACY_TITLE;
 use super::legal::{contact_email, legal_document};
 
-const UPDATED: &str = "28 December 2026";
+const UPDATED: &str = "30 December 2026";
 
 const DESCRIPTION: &str = "What data Zayden and its dashboard collect, why, how long it is kept, and how to have it removed.";
 
@@ -270,6 +270,17 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
                     "server. For that we "
                     "store the member's and the moderator's IDs, what was restricted, "
                     "the reason, when it started and when it ends."
+                </li>
+                <li>
+                    <strong>"Logs: "</strong>
+                    "a server can pick channels on Discord where Zayden posts each "
+                    "infraction, honeypot ban and restriction: the member's and the "
+                    "moderator's ID, the member's username, the points and the reason. "
+                    "When someone changes one of these channels or sends a test "
+                    "entry, their ID is posted too. We store which channels were "
+                    "picked. An entry waits in our database until it is posted, or for "
+                    "about two days at most if it can't be. After that only the server "
+                    "has it, and decides who can read it and how long it stays."
                 </li>
                 <li>
                     <strong>"Music: "</strong>

@@ -3,9 +3,11 @@ use std::sync::Arc;
 
 use topcoat::context::Cx;
 use twilight_http::Client;
+use twilight_model::channel::ChannelType;
 use twilight_model::channel::permission_overwrite::PermissionOverwrite;
 use twilight_model::guild::Permissions;
 use twilight_model::id::Id;
+use twilight_model::id::marker::GuildMarker;
 
 use super::context::{guild_client, web_state};
 use super::dto::{ChannelInfo, ForumTagInfo, RoleInfo};
@@ -162,22 +164,11 @@ pub async fn ensure_bot_can_post(
     let channel_ref = Id::new_checked(channel_id.cast_unsigned())
         .ok_or(ForeignIdError::Channel)?;
 
-    let bot = http.current_user().await?.model().await?;
-    let member = http.guild_member(guild, bot.id).await?.model().await?;
-    let roles = http.roles(guild).await?.model().await?;
+    let bot = BotMember::fetch(&http, guild).await?;
     let channel = http.channel(channel_ref).await?.model().await?;
 
-    let member_roles: Vec<u64> = member.roles.iter().map(|id| id.get()).collect();
-    let roles: Vec<(u64, Permissions)> =
-        roles.iter().map(|role| (role.id.get(), role.permissions)).collect();
-
-    let granted = channel_permissions(
-        guild.get(),
-        bot.id.get(),
-        &member_roles,
-        &roles,
-        channel.permission_overwrites.as_deref().unwrap_or_default(),
-    );
+    let granted =
+        bot.permissions_in(guild.get(), channel.permission_overwrites.as_deref());
 
     let missing = ANNOUNCE_PERMISSIONS - granted;
     if missing.is_empty() {
@@ -195,4 +186,120 @@ pub async fn ensure_bot_can_post(
         bot: bot.name,
         channel: channel.name.unwrap_or_default(),
     })
+}
+
+struct BotMember {
+    id: u64,
+    name: String,
+    member_roles: Vec<u64>,
+    roles: Vec<(u64, Permissions)>,
+}
+
+impl BotMember {
+    async fn fetch(
+        http: &Client,
+        guild: Id<GuildMarker>,
+    ) -> Result<Self, AuthError> {
+        let bot = http.current_user().await?.model().await?;
+        let member = http.guild_member(guild, bot.id).await?.model().await?;
+        let roles = http.roles(guild).await?.model().await?;
+
+        Ok(Self {
+            id: bot.id.get(),
+            name: bot.name,
+            member_roles: member.roles.iter().map(|id| id.get()).collect(),
+            roles: roles
+                .iter()
+                .map(|role| (role.id.get(), role.permissions))
+                .collect(),
+        })
+    }
+
+    fn permissions_in(
+        &self,
+        guild_id: u64,
+        overwrites: Option<&[PermissionOverwrite]>,
+    ) -> Permissions {
+        channel_permissions(
+            guild_id,
+            self.id,
+            &self.member_roles,
+            &self.roles,
+            overwrites.unwrap_or_default(),
+        )
+    }
+
+    fn everyone_can_view(
+        &self,
+        guild_id: u64,
+        overwrites: Option<&[PermissionOverwrite]>,
+    ) -> bool {
+        // No overwrite has the id 0, so only those of @everyone apply.
+        channel_permissions(
+            guild_id,
+            0,
+            &[],
+            &self.roles,
+            overwrites.unwrap_or_default(),
+        )
+        .contains(Permissions::VIEW_CHANNEL)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogProblem {
+    Missing,
+    WrongKind,
+    CannotPost,
+    Public,
+}
+
+pub async fn log_problems(
+    cx: &Cx,
+    guild_id: i64,
+    application_id: i64,
+    channels: &[i64],
+) -> Result<Vec<(i64, LogProblem)>, AuthError> {
+    if channels.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Some(http) = web_state(cx)?.app_client(application_id).await else {
+        tracing::warn!(
+            guild_id,
+            ?channels,
+            application_id,
+            "cannot check the delivery bot's permissions: its token is not available"
+        );
+        return Ok(Vec::new());
+    };
+    let guild = Id::new_checked(guild_id.cast_unsigned())
+        .ok_or(AuthError::InvalidGuildId)?;
+
+    let bot = BotMember::fetch(&http, guild).await?;
+    let listed = http.guild_channels(guild).await?.model().await?;
+
+    let needed = ANNOUNCE_PERMISSIONS | Permissions::EMBED_LINKS;
+    let mut problems = Vec::new();
+    for &id in channels {
+        let Some(channel) = listed.iter().find(|c| c.id.get() == id.cast_unsigned())
+        else {
+            problems.push((id, LogProblem::Missing));
+            continue;
+        };
+        if !matches!(
+            channel.kind,
+            ChannelType::GuildText | ChannelType::GuildAnnouncement
+        ) {
+            problems.push((id, LogProblem::WrongKind));
+            continue;
+        }
+        let overwrites = channel.permission_overwrites.as_deref();
+        if !bot.permissions_in(guild.get(), overwrites).contains(needed) {
+            problems.push((id, LogProblem::CannotPost));
+        }
+        if bot.everyone_can_view(guild.get(), overwrites) {
+            problems.push((id, LogProblem::Public));
+        }
+    }
+    Ok(problems)
 }

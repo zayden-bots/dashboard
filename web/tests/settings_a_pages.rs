@@ -1,6 +1,6 @@
-//! Server settings and the AI Chat, Family, Honeypot, LFG, Music and Temp
-//! voice pages through the app router, against Postgres and a stand-in
-//! Discord API.
+//! Server settings and the AI Chat, Family, Honeypot, LFG, Logs, Marketplace,
+//! Music and Temp voice pages through the app router, against Postgres and a
+//! stand-in Discord API.
 //!
 //! Sessions and Discord guild lists come from seeded caches. The bot's
 //! Discord client talks to a local server that answers the channel, role,
@@ -33,10 +33,11 @@ use web::components::brand::LOGO;
 use web::document::{PENDING_SUBMIT, STYLESHEET};
 use web::guild::settings::MARKET_TAGS;
 use web::state::{DiscordState, SessionIdentity, SessionUsersCache, WebState};
-use zayden_app::applications::Slot;
+use zayden_app::applications::{ApplicationStore, NewApplication, Slot};
 use zayden_app::config::BotConfig;
-use zayden_app::mod_log::{self, Source};
+use zayden_app::mod_log::{self, Channels, Choice, LOG_TASK, LogPayload, Source};
 use zayden_app::state::AppState as ZaydenAppState;
+use zayden_app::tasks::ScheduledTasks;
 
 mod canonical;
 mod support;
@@ -184,6 +185,106 @@ fn role_json(id: u64, name: &str, position: i64) -> String {
 
 fn list(items: &[String]) -> String {
     format!("[{}]", items.join(","))
+}
+
+/// A channel of guild 7 with one role overwrite.
+fn overwritten_json(
+    id: u64,
+    name: &str,
+    role: u64,
+    allow: Permissions,
+    deny: Permissions,
+) -> String {
+    format!(
+        r#"{{"id":"{id}","type":0,"name":"{name}","position":0,"guild_id":"7","permission_overwrites":[{{"id":"{role}","type":0,"allow":"{}","deny":"{}"}}]}}"#,
+        allow.bits(),
+        deny.bits()
+    )
+}
+
+/// The bot (application and user 1) in guild 7. It holds Mods, the one role
+/// that may view, post and embed; @everyone may do nothing.
+fn serve_bot(discord: &Discord) {
+    let can_log = Permissions::VIEW_CHANNEL
+        | Permissions::SEND_MESSAGES
+        | Permissions::EMBED_LINKS;
+    let mods = role_json(200, "Mods", 2).replace(
+        r#""permissions":"0""#,
+        &format!(r#""permissions":"{}""#, can_log.bits()),
+    );
+    let roles =
+        list(&[role_json(7, "@everyone", 0), role_json(201, "Members", 1), mods]);
+    discord.reply("GET", "/guilds/7/roles", 200, &roles);
+    discord.reply(
+        "GET",
+        "/users/@me",
+        200,
+        r#"{"accent_color":null,"avatar":null,"banner":null,"bot":true,"discriminator":"0","id":"1","mfa_enabled":false,"username":"Zayden"}"#,
+    );
+    discord.reply(
+        "GET",
+        "/guilds/7/members/1",
+        200,
+        r#"{"communication_disabled_until":null,"deaf":false,"flags":0,"joined_at":null,"mute":false,"nick":null,"roles":["200"],"user":{"accent_color":null,"avatar":null,"avatar_decoration":null,"avatar_decoration_data":null,"banner":null,"discriminator":"0","id":"1","username":"Zayden"}}"#,
+    );
+}
+
+/// Makes application 1 the bot that serves every guild, so log entries queue.
+async fn register_bot(pool: &PgPool) -> TestResult {
+    ApplicationStore::register_default(pool, &NewApplication {
+        application_id: 1,
+        slot: Slot::Zayden,
+        bot_user_id: 1,
+        name: "Zayden",
+        avatar: None,
+    })
+    .await?;
+    Ok(())
+}
+
+async fn choose(
+    pool: &PgPool,
+    guild: i64,
+    picks: &[(Source, Choice)],
+) -> TestResult {
+    let mut conn = pool.acquire().await?;
+    for &(source, choice) in picks {
+        mod_log::choose(&mut conn, guild, source, choice).await?;
+    }
+    Ok(())
+}
+
+/// The stored choices of All, Infractions, Honeypot, Marketplace and Reports.
+async fn choices(pool: &PgPool, guild: i64) -> TestResult<[Choice; 5]> {
+    let channels = Channels::load(pool, guild).await?;
+    Ok([
+        Source::All,
+        Source::Infractions,
+        Source::Honeypot,
+        Source::Marketplace,
+        Source::MarketplaceReports,
+    ]
+    .map(|source| channels.choice(source)))
+}
+
+/// The queued log entries as channel and message, by channel. They are removed,
+/// so the next call sees only newer ones.
+async fn queued_logs(pool: &PgPool) -> TestResult<Vec<(i64, String)>> {
+    let mut entries = Vec::new();
+    for task in ScheduledTasks::claim_due(pool, 1, &[LOG_TASK], 20).await? {
+        let payload: LogPayload = task.payload()?;
+        entries.push((payload.channel, payload.message.to_string()));
+        ScheduledTasks::complete(pool, &task).await?;
+    }
+    entries.sort();
+    Ok(entries)
+}
+
+fn logs_body(picks: [&str; 5]) -> String {
+    let [all, infractions, honeypot, marketplace, reports] = picks;
+    format!(
+        "guild=7&all={all}&infractions={infractions}&honeypot={honeypot}&marketplace={marketplace}&marketplace_reports={reports}"
+    )
 }
 
 /// Guild 7: text, announcement, category, voice and forum channels and two
@@ -1151,6 +1252,7 @@ async fn the_marketplace_keeps_its_tags_and_its_log_channel(
     let other = forum.replace("104", "105").replace("600", "700");
     let channels = list(&[channel_json(100, "log", 0, 0), forum.to_owned(), other]);
     app.discord.reply("GET", "/guilds/7/channels", 200, &channels);
+    serve_bot(&app.discord);
     let settings = &app.app.settings.market;
     settings.update(7, |p| p.trader_role_id = Some(201)).await.unwrap();
     let filled = |forum: u64, role: u64, log: &str, sell: &str| {
@@ -1181,8 +1283,17 @@ async fn the_marketplace_keeps_its_tags_and_its_log_channel(
     assert_eq!(selected(&html, "marketplace-settings-tag-sell"), Some("600"));
     assert_eq!(selected(&html, "marketplace-settings-log-channel-id"), Some("100"));
 
+    let log_choice =
+        async || Channels::load(&pool, 7).await.unwrap().choice(Source::Marketplace);
+    assert_eq!(log_choice().await, Choice::Channel(100));
+
+    let html = app.redirected(path, &body(201, "off", ""), done).await.unwrap();
+    assert_eq!(selected(&html, "marketplace-settings-log-channel-id"), Some("off"));
+    assert_eq!(log_choice().await, Choice::Off);
+
     let html = app.redirected(path, &body(201, "", ""), done).await.unwrap();
     assert_eq!(selected(&html, "marketplace-settings-log-channel-id"), Some(""));
+    assert_eq!(log_choice().await, Choice::Follow);
     assert_eq!(*settings.get(7).await.unwrap().tags, BTreeMap::new());
 
     let refused = StatusCode::UNPROCESSABLE_ENTITY;
@@ -1220,6 +1331,7 @@ async fn the_marketplace_reports_can_have_their_own_channel_and_role(
 ) {
     let pool = test_pool(options, connect).await.unwrap();
     let app = harness(&pool).await.unwrap();
+    serve_bot(&app.discord);
     let settings = &app.app.settings.market;
     let body = |log: &str, reports: &str, role: &str| {
         let tags = MARKET_TAGS.map(|tag| format!("&{}=", tag.field));
@@ -1230,10 +1342,11 @@ async fn the_marketplace_reports_can_have_their_own_channel_and_role(
     };
     let stored = async || {
         let reports = Source::MarketplaceReports;
+        let channels = Channels::load(&pool, 7).await.unwrap();
         (
-            mod_log::channel(&pool, 7, Source::Marketplace).await.unwrap(),
-            mod_log::own_channel(&pool, 7, reports).await.unwrap(),
-            mod_log::channel(&pool, 7, reports).await.unwrap(),
+            channels.channel(Source::Marketplace),
+            channels.choice(reports),
+            channels.channel(reports),
             settings.get(7).await.unwrap().report_role_id,
         )
     };
@@ -1248,15 +1361,16 @@ async fn the_marketplace_reports_can_have_their_own_channel_and_role(
 
     // The member could not hand out role 200, and mentioning it needs no such right.
     let html = app.redirected(path, &body("100", "101", "200"), done).await.unwrap();
-    assert_eq!(stored().await, (Some(100), Some(101), Some(101), Some(200)));
+    let own = Choice::Channel(101);
+    assert_eq!(stored().await, (Some(100), own, Some(101), Some(200)));
     assert_eq!(shown(&html), ["100", "101", "200"].map(|id| Some(id.to_owned())));
 
     let html = app.redirected(path, &body("100", "", "200"), done).await.unwrap();
-    assert_eq!(stored().await, (Some(100), None, Some(100), Some(200)));
+    assert_eq!(stored().await, (Some(100), Choice::Follow, Some(100), Some(200)));
     assert_eq!(shown(&html), ["100", "", "200"].map(|id| Some(id.to_owned())));
 
     let html = app.redirected(path, &body("", "101", ""), done).await.unwrap();
-    assert_eq!(stored().await, (None, Some(101), Some(101), None));
+    assert_eq!(stored().await, (None, own, Some(101), None));
     assert_eq!(shown(&html), ["", "101", ""].map(|id| Some(id.to_owned())));
 
     for (body, reason) in [
@@ -1266,8 +1380,414 @@ async fn the_marketplace_reports_can_have_their_own_channel_and_role(
         let html =
             app.submit(path, &body, StatusCode::UNPROCESSABLE_ENTITY).await.unwrap();
         assert_eq!(summary(&html, "marketplace-settings"), Some(reason));
-        assert_eq!(stored().await, (None, Some(101), Some(101), None));
+        assert_eq!(stored().await, (None, own, Some(101), None));
     }
+    for (body, field, reason) in [
+        (
+            body("100", "off", ""),
+            "report-channel-id",
+            "invalid value for `report_channel_id`",
+        ),
+        (
+            body("103", "101", ""),
+            "log-channel-id",
+            "pick a text or announcement channel",
+        ),
+    ] {
+        let html =
+            app.submit(path, &body, StatusCode::UNPROCESSABLE_ENTITY).await.unwrap();
+        assert_eq!(
+            field_error(&html, &format!("marketplace-settings-{field}")),
+            Some(reason)
+        );
+        assert_eq!(stored().await, (None, own, Some(101), None));
+    }
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_marketplace_shows_what_it_takes_from_the_main_log(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    register_bot(&pool).await.unwrap();
+    choose(&pool, 7, &[(Source::All, Choice::Channel(100))]).await.unwrap();
+    let stored = choices(&pool, 7).await.unwrap();
+    let shows_inherited = |html: &str| {
+        for (field, text) in [
+            ("log-channel-id", "Same as the main log"),
+            ("report-channel-id", "Same as the marketplace log"),
+        ] {
+            let id = format!("marketplace-settings-{field}");
+            assert_eq!(selected(html, &id), Some(""));
+            assert!(
+                element(html, "select", &id)
+                    .unwrap()
+                    .contains(&format!(r#"<option value="" selected="">{text}<"#)),
+                "{html}"
+            );
+        }
+    };
+
+    shows_inherited(&app.page("/guild/7/marketplace").await.unwrap());
+
+    let tags: String = MARKET_TAGS.map(|tag| format!("&{}=", tag.field)).concat();
+    let body = format!(
+        "guild=7&forum_id=&trader_role_id=&log_channel_id=&report_channel_id=&report_role_id=&min_member_days=30&daily_posts=3&trial_mode=true{tags}"
+    );
+    let html = app
+        .redirected(
+            "/guild/7/marketplace",
+            &body,
+            "/guild/7/marketplace#marketplace-settings",
+        )
+        .await
+        .unwrap();
+
+    shows_inherited(&html);
+    assert_eq!(choices(&pool, 7).await.unwrap(), stored, "no marketplace row");
+    assert_eq!(queued_logs(&pool).await.unwrap(), []);
+    assert_eq!(app.discord.count("GET", "/users/@me"), 0);
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_logs_page_shows_each_stored_choice(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    serve_bot(&app.discord);
+    choose(&pool, 7, &[
+        (Source::All, Choice::Channel(100)),
+        (Source::Honeypot, Choice::Off),
+        (Source::Marketplace, Choice::Channel(101)),
+    ])
+    .await
+    .unwrap();
+
+    let html = app.page("/guild/7/logs").await.unwrap();
+
+    assert!(html.contains(&title("Logs")), "{html}");
+    let main = main_content(&html);
+    assert!(!main.contains("lamp"), "logs has no module: {main}");
+    assert!(
+        main.contains(
+            "When someone changes a channel here, Zayden says so in the old channel and in the new one."
+        ),
+        "{main}"
+    );
+    for (field, label, value, empty, off) in [
+        ("all", "Main log", "100", "Off", false),
+        ("infractions", "Infractions", "", "Same as the main log", true),
+        ("honeypot", "Honeypot", "off", "Same as the main log", true),
+        ("marketplace", "Marketplace", "101", "Same as the main log", true),
+        (
+            "marketplace-reports",
+            "Marketplace reports",
+            "",
+            "Same as the marketplace log",
+            false,
+        ),
+    ] {
+        let id = format!("logs-settings-{field}");
+        assert_eq!(selected(main, &id), Some(value), "{field}");
+        assert!(main.contains(&format!(r#"for="{id}">{label}</label>"#)), "{main}");
+        let select = element(main, "select", &id).unwrap();
+        assert!(select.contains(&format!(">{empty}</option>")), "{select}");
+        assert_eq!(select.contains(r#"value="off""#), off, "{select}");
+        assert!(select.contains(r#"value="101""#), "{select}");
+        assert!(!select.contains(r#"value="103""#), "no voice channel: {select}");
+    }
+    assert!(!main.contains("warning"), "{main}");
+    let test = element(main, "form", "logs-test").unwrap();
+    assert!(test.contains(r#"action="/guild/7/logs/test""#), "{test}");
+    assert!(test.contains(">Send a test entry</button>"), "{test}");
+    assert_eq!(duplicate_ids(&html), Vec::<String>::new());
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn saving_the_logs_stores_every_pick_and_tells_both_channels(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    serve_bot(&app.discord);
+    register_bot(&pool).await.unwrap();
+    choose(&pool, 7, &[(Source::All, Choice::Channel(100))]).await.unwrap();
+    let path = "/guild/7/logs";
+    let done = "/guild/7/logs#logs-settings";
+    let body = logs_body(["101", "100", "off", "100", "101"]);
+
+    let html = app.redirected(path, &body, done).await.unwrap();
+
+    assert_eq!(bar_flash(&html, "logs-settings"), Some("Log settings saved."));
+    assert_eq!(choices(&pool, 7).await.unwrap(), [
+        Choice::Channel(101),
+        Choice::Channel(100),
+        Choice::Off,
+        Choice::Channel(100),
+        Choice::Channel(101),
+    ]);
+    let entries = queued_logs(&pool).await.unwrap();
+    let [(100, old), (101, new)] = entries.as_slice() else {
+        panic!("one entry each for the old and the new channel: {entries:?}");
+    };
+    for line in [
+        "**Main log:** <#100> → <#101>",
+        "**Infractions:** same as main log → <#100>",
+        "**Honeypot:** same as main log → off",
+    ] {
+        assert!(old.contains(line), "{line}: {old}");
+    }
+    assert!(new.contains("**Main log:** <#100> → <#101>"), "{new}");
+    assert!(!new.contains("Honeypot"), "{new}");
+
+    app.redirected(path, &body, done).await.unwrap();
+    assert_eq!(queued_logs(&pool).await.unwrap(), [], "nothing changed");
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn a_junk_log_choice_is_refused_at_its_field(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    serve_bot(&app.discord);
+    register_bot(&pool).await.unwrap();
+    choose(&pool, 7, &[(Source::Infractions, Choice::Off)]).await.unwrap();
+    let stored = choices(&pool, 7).await.unwrap();
+
+    for (picks, field, name) in [
+        (["100", "abc", "", "", ""], "infractions", "infractions"),
+        (["off", "off", "", "", ""], "all", "all"),
+        (["", "off", "", "", "off"], "marketplace-reports", "marketplace_reports"),
+    ] {
+        let html = app
+            .submit(
+                "/guild/7/logs",
+                &logs_body(picks),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            field_error(&html, &format!("logs-settings-{field}")),
+            Some(format!("invalid value for `{name}`").as_str()),
+            "{picks:?}: {html}"
+        );
+        assert_eq!(choices(&pool, 7).await.unwrap(), stored);
+    }
+    assert_eq!(queued_logs(&pool).await.unwrap(), []);
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn a_new_log_channel_has_to_take_the_bots_posts(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    serve_bot(&app.discord);
+    let channels = list(&[
+        overwritten_json(
+            100,
+            "rules",
+            200,
+            Permissions::empty(),
+            Permissions::EMBED_LINKS,
+        ),
+        channel_json(101, "news", 5, 1),
+        channel_json(103, "lobby", 2, 3),
+    ]);
+    app.discord.reply("GET", "/guilds/7/channels", 200, &channels);
+    let refused = StatusCode::UNPROCESSABLE_ENTITY;
+
+    for (picks, field, reason) in [
+        (
+            ["101", "100", "", "", ""],
+            "infractions",
+            "Zayden can't post there. It needs View Channel, Send Messages and Embed Links in that channel.",
+        ),
+        (
+            ["101", "", "103", "", ""],
+            "honeypot",
+            "pick a text or announcement channel",
+        ),
+    ] {
+        let html =
+            app.submit("/guild/7/logs", &logs_body(picks), refused).await.unwrap();
+        let id = format!("logs-settings-{field}");
+        assert_eq!(field_error(&html, &id), Some(reason), "{picks:?}: {html}");
+    }
+    let body = logs_body(["101", "", "", "999", ""]);
+    let html = app.submit("/guild/7/logs", &body, refused).await.unwrap();
+    assert_eq!(
+        summary(&html, "logs-settings"),
+        Some("Not saved: that channel is not in this server")
+    );
+    assert_eq!(choices(&pool, 7).await.unwrap(), [Choice::Follow; 5]);
+
+    choose(&pool, 7, &[
+        (Source::Infractions, Choice::Channel(100)),
+        (Source::Honeypot, Choice::Channel(103)),
+        (Source::Marketplace, Choice::Channel(999)),
+    ])
+    .await
+    .unwrap();
+    app.redirected(
+        "/guild/7/logs",
+        &logs_body(["101", "100", "103", "999", ""]),
+        "/guild/7/logs#logs-settings",
+    )
+    .await
+    .unwrap();
+    assert_eq!(choices(&pool, 7).await.unwrap(), [
+        Choice::Channel(101),
+        Choice::Channel(100),
+        Choice::Channel(103),
+        Choice::Channel(999),
+        Choice::Follow,
+    ]);
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_logs_page_warns_about_the_channels_in_use(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    let channels = list(&[
+        overwritten_json(
+            100,
+            "rules",
+            7,
+            Permissions::VIEW_CHANNEL,
+            Permissions::empty(),
+        ),
+        overwritten_json(
+            101,
+            "news",
+            200,
+            Permissions::empty(),
+            Permissions::SEND_MESSAGES,
+        ),
+        channel_json(103, "lobby", 2, 3),
+    ]);
+    app.discord.reply("GET", "/guilds/7/channels", 200, &channels);
+    choose(&pool, 7, &[
+        (Source::All, Choice::Channel(100)),
+        (Source::Infractions, Choice::Channel(999)),
+        (Source::Honeypot, Choice::Channel(101)),
+        (Source::MarketplaceReports, Choice::Channel(103)),
+    ])
+    .await
+    .unwrap();
+
+    let html = app.page("/guild/7/logs").await.unwrap();
+    assert!(
+        !html.contains("warning"),
+        "no warnings without a bot to check with: {html}"
+    );
+
+    serve_bot(&app.discord);
+    let html = app.page("/guild/7/logs").await.unwrap();
+    let main = main_content(&html);
+    for warning in [
+        "#rules: Everyone in the server can read this log.",
+        "999: This channel was deleted, so nothing is logged there.",
+        "#news: Zayden can't post there. It needs View Channel, Send Messages and Embed Links.",
+        "#lobby: Zayden can't log in this kind of channel.",
+    ] {
+        assert_eq!(count(main, warning), 1, "{warning}: {main}");
+    }
+    assert_eq!(count(main, r#" warning""#), 4, "{main}");
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn a_test_entry_goes_to_every_channel_in_use(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    serve_bot(&app.discord);
+    register_bot(&pool).await.unwrap();
+    let path = "/guild/7/logs/test";
+
+    let html =
+        app.submit(path, "guild=7", StatusCode::UNPROCESSABLE_ENTITY).await.unwrap();
+    assert_eq!(summary(&html, "logs-test"), Some("Not sent: Pick a channel first."));
+    assert_eq!(queued_logs(&pool).await.unwrap(), []);
+
+    choose(&pool, 7, &[
+        (Source::All, Choice::Channel(100)),
+        (Source::MarketplaceReports, Choice::Channel(101)),
+    ])
+    .await
+    .unwrap();
+    let html =
+        app.redirected(path, "guild=7", "/guild/7/logs#logs-test").await.unwrap();
+    assert!(
+        element(&html, "form", "logs-test")
+            .unwrap()
+            .contains("Test entries are on their way."),
+        "{html}"
+    );
+    let entries = queued_logs(&pool).await.unwrap();
+    let [(100, main), (101, reports)] = entries.as_slice() else {
+        panic!("one entry per channel: {entries:?}");
+    };
+    assert!(main.contains("Infractions, Honeypot, Marketplace"), "{main}");
+    assert!(reports.contains("Marketplace reports"), "{reports}");
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn only_a_server_manager_changes_or_tests_the_logs(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    serve_bot(&app.discord);
+    register_bot(&pool).await.unwrap();
+    choose(&pool, 8, &[(Source::All, Choice::Channel(100))]).await.unwrap();
+    let stored = choices(&pool, 8).await.unwrap();
+    let save =
+        "guild=8&all=&infractions=&honeypot=&marketplace=&marketplace_reports=";
+
+    for (path, body) in [("/guild/8/logs", save), ("/guild/8/logs/test", "guild=8")]
+    {
+        let html =
+            app.submit(path, body, StatusCode::UNPROCESSABLE_ENTITY).await.unwrap();
+        assert_eq!(summary(&html, "page"), Some("Not saved: forbidden"), "{path}");
+
+        let response = app.post(path, body, None).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SEE_OTHER, "{path}");
+        assert_eq!(location(&response), Some("/login"), "{path}");
+    }
+    let html = app
+        .submit("/guild/7/logs/test", "guild=8", StatusCode::UNPROCESSABLE_ENTITY)
+        .await
+        .unwrap();
+    assert_eq!(
+        summary(&html, "logs-test"),
+        Some("Not sent: invalid value for `guild`")
+    );
+    assert_eq!(choices(&pool, 8).await.unwrap(), stored);
+    assert_eq!(queued_logs(&pool).await.unwrap(), []);
     pool.close().await;
 }
 

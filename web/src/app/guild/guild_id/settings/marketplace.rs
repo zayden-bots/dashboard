@@ -7,7 +7,7 @@ use topcoat::view::{View, ViewExt, component, view};
 use twilight_model::channel::ChannelType;
 use zayden_app::config::MarketSettingsRow;
 
-use super::fields::{channels, forum_tags, roles};
+use super::fields::{channels, forum_tags, log_channels, roles};
 use super::header::switch_module;
 use super::state::{Done, PageState, settle};
 use super::{Lists, Page, ROLE_ORDER_NOTE, ensure_path_guild, settings_page};
@@ -30,8 +30,6 @@ use crate::guild::settings::{
 
 const PAGE: Page = Page::Marketplace;
 const FORM: &str = "marketplace-settings";
-const LOG_KINDS: &[ChannelType] =
-    &[ChannelType::GuildText, ChannelType::GuildAnnouncement];
 
 #[page(with(Metadata::new().title("Marketplace - Zayden Dashboard")))]
 async fn marketplace(cx: &Cx) -> Result<impl View> {
@@ -152,9 +150,10 @@ pub(super) async fn tab(
                     label: "Log channel",
                     selected: sent.value(
                         "log_channel_id",
-                        settings.log_channel_id.as_deref(),
+                        Some(&settings.log_channel_id),
                     ),
-                    options: channels(lists, LOG_KINDS),
+                    options: log_channels(lists, true),
+                    empty: "Same as the main log",
                     help: Some(
                         "Flagged replies, trades and edits go here, and reports unless you pick a channel for them. Only moderators should see it.",
                     ),
@@ -166,9 +165,10 @@ pub(super) async fn tab(
                     label: "Channel for reports",
                     selected: sent.value(
                         "report_channel_id",
-                        settings.report_channel_id.as_deref(),
+                        Some(&settings.report_channel_id),
                     ),
-                    options: channels(lists, LOG_KINDS),
+                    options: log_channels(lists, false),
+                    empty: "Same as the marketplace log",
                     help: Some(
                         "Keeps reports apart from the rest of the log. Without one they go to the log channel, and with neither, members can't report a post.",
                     ),

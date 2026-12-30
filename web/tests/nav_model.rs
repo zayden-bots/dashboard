@@ -37,6 +37,7 @@ fn every_section_resolves_to_its_feature_page() {
         ("family", "family"),
         ("honeypot", "honeypot"),
         ("lfg", "lfg"),
+        ("logs", "logs"),
         ("marketplace", "marketplace"),
         ("moderation", "moderation"),
         ("music", "music"),
@@ -100,6 +101,7 @@ fn the_module_list_keeps_its_labels_links_and_order() {
         ("Support", "/guild/7/support", Some("ticket")),
         ("Honeypot", "/guild/7/honeypot", Some("honeypot")),
         ("Moderation", "/guild/7/moderation", Some("moderation")),
+        ("Logs", "/guild/7/logs", None),
         ("Music", "/guild/7/music", Some("music")),
         ("Temp voice", "/guild/7/temp-voice", None),
         ("Party games", "/guild/7/party", Some("party")),
@@ -145,7 +147,7 @@ fn the_groups_hold_every_entry_after_server_settings_in_order() {
             "Family",
             "Marketplace"
         ]),
-        ("Support & safety", vec!["Support", "Honeypot", "Moderation"]),
+        ("Support & safety", vec!["Support", "Honeypot", "Moderation", "Logs"]),
         ("Voice & media", vec!["Music", "Temp voice"]),
         ("Fun & minigames", vec!["Party games", "Arcade", "Counting", "Discover"]),
         ("Video games", vec!["LFG", "Deadlock"]),
@@ -178,6 +180,7 @@ fn every_entry_keeps_its_lead() {
         ),
         ("Honeypot", "The spam trap: a bait channel that bans whoever posts in it."),
         ("Moderation", "What infraction points do after staff lift a ban."),
+        ("Logs", "Channels where Zayden posts what staff and Zayden itself did."),
         ("Music", "Playback permissions and now-playing announcements."),
         (
             "Temp voice",

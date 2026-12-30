@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use crate::auth::{ChannelInfo, RoleInfo};
+use zayden_app::mod_log::Channels;
+
+use crate::auth::{ChannelInfo, LogProblem, RoleInfo};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuildInfo {
@@ -83,11 +85,17 @@ pub struct LfgSection {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogsSection {
+    pub choices: Channels,
+    pub problems: Vec<(i64, LogProblem)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarketplaceSection {
     pub forum_id: Option<String>,
     pub trader_role_id: Option<String>,
-    pub log_channel_id: Option<String>,
-    pub report_channel_id: Option<String>,
+    pub log_channel_id: String,
+    pub report_channel_id: String,
     pub report_role_id: Option<String>,
     pub min_member_days: String,
     pub daily_posts: String,
@@ -184,6 +192,7 @@ pub enum SectionSettings {
     Family(FamilySection),
     Honeypot(HoneypotSection),
     Lfg(LfgSection),
+    Logs(LogsSection),
     Marketplace(MarketplaceSection),
     Moderation(ModerationSection),
     Music(MusicSection),

@@ -94,6 +94,7 @@ fn field_of(error: &GuildError) -> Option<String> {
         GuildError::MissingField(name)
         | GuildError::InvalidField(name)
         | GuildError::OtherForumTag(name)
+        | GuildError::LogChannel { field: name, .. }
         | GuildError::Auth(AuthError::ForeignId(ForeignIdError::Tag(name))) => *name,
         GuildError::InvalidWikiUrl | GuildError::WikiUrlScheme => "wiki_url",
         GuildError::InvalidRole
@@ -119,6 +120,7 @@ fn field_of(error: &GuildError) -> Option<String> {
         | GuildError::Server(_)
         | GuildError::PartlySaved { .. }
         | GuildError::InvalidChannelId
+        | GuildError::NoLogChannel
         | GuildError::InvalidEmail
         | GuildError::KofiEmailTaken
         | GuildError::InvalidApplicationId

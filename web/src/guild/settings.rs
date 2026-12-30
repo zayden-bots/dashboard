@@ -3,12 +3,13 @@ use topcoat::context::Cx;
 use twilight_model::channel::ChannelType;
 use twilight_model::id::Id;
 use zayden_app::config::{MarketSettingsRow, MusicSettingsRow};
-use zayden_app::mod_log::{self, Source};
+use zayden_app::mod_log::Source;
 use zayden_app::state::AppState as ZaydenAppState;
 
 use super::access::admin_app;
 use super::error::{GuildError, server_err};
 use super::form::form_args;
+use super::logs::{parse_choice, save_log_choices};
 use super::parse::{parse_flag, parse_id, parse_max_partners, parse_role};
 use super::seat::ZAYDEN_ONLY;
 use crate::auth::{
@@ -556,13 +557,12 @@ pub async fn save_marketplace_settings(
 
     let forum_id = parse_id(&form.forum_id);
     let trader_role_id = parse_id(&form.trader_role_id);
-    let log_channel_id = parse_id(&form.log_channel_id);
-    let report_channel_id = parse_id(&form.report_channel_id);
+    let log_channel = parse_choice("log_channel_id", &form.log_channel_id, true)?;
+    let report_channel =
+        parse_choice("report_channel_id", &form.report_channel_id, false)?;
     let report_role_id = parse_id(&form.report_role_id);
 
     GuildIds::default()
-        .channel(log_channel_id)
-        .channel(report_channel_id)
         .role(trader_role_id)
         .role(report_role_id)
         .ensure_in(cx, guild_id)
@@ -585,19 +585,11 @@ pub async fn save_marketplace_settings(
         check_handed_out(cx, &form.guild, guild_id, trader_role_id, refused).await?;
     }
 
-    let mut tx = app.db.begin().await.map_err(server_err)?;
-    mod_log::set_channel(&mut tx, guild_id, Source::Marketplace, log_channel_id)
-        .await
-        .map_err(server_err)?;
-    mod_log::set_own_channel(
-        &mut tx,
-        guild_id,
-        Source::MarketplaceReports,
-        report_channel_id,
-    )
-    .await
-    .map_err(server_err)?;
-    tx.commit().await.map_err(server_err)?;
+    save_log_choices(cx, app, guild_id, &[
+        ("log_channel_id", Source::Marketplace, log_channel),
+        ("report_channel_id", Source::MarketplaceReports, report_channel),
+    ])
+    .await?;
 
     app.settings
         .market

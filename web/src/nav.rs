@@ -128,6 +128,16 @@ const MODERATION: ModuleNav = ModuleNav {
     module_id: Some("moderation"),
 };
 
+const LOGS: ModuleNav = ModuleNav {
+    label: "Logs",
+    dest: Dest::Section {
+        slug: "logs",
+        path: "logs",
+        lead: "Channels where Zayden posts what staff and Zayden itself did.",
+    },
+    module_id: None,
+};
+
 const MUSIC: ModuleNav = ModuleNav {
     label: "Music",
     dest: Dest::Section {
@@ -243,7 +253,7 @@ pub const GROUPS: &[NavGroup] = &[
     },
     NavGroup {
         label: "Support & safety",
-        entries: &[SUPPORT, HONEYPOT, MODERATION],
+        entries: &[SUPPORT, HONEYPOT, MODERATION, LOGS],
     },
     NavGroup { label: "Voice & media", entries: &[MUSIC, TEMP_VOICE] },
     NavGroup {
@@ -266,6 +276,7 @@ pub const MODULES: &[ModuleNav] = &[
     SUPPORT,
     HONEYPOT,
     MODERATION,
+    LOGS,
     MUSIC,
     TEMP_VOICE,
     PARTY,

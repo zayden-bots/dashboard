@@ -23,12 +23,14 @@ pub use cookie::{
 };
 pub use discord::{
     ANNOUNCE_PERMISSIONS,
+    LogProblem,
     bearer_client,
     channel_permissions,
     ensure_bot_can_post,
     ensure_guild_channel,
     list_guild_channels,
     list_guild_roles,
+    log_problems,
 };
 pub(crate) use discord::{fetch_guild_channels, fetch_guild_roles};
 pub use dto::{ChannelInfo, ForumTagInfo, RoleInfo, SessionUser};

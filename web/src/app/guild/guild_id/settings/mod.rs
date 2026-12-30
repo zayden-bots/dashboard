@@ -10,6 +10,7 @@ mod header;
 mod honeypot;
 mod legacy;
 mod lfg;
+mod logs;
 mod marketplace;
 mod moderation;
 mod music;
@@ -66,6 +67,7 @@ pub enum Page {
     Family,
     Honeypot,
     Lfg,
+    Logs,
     Marketplace,
     Moderation,
     Music,
@@ -85,6 +87,7 @@ impl Page {
             Self::Family => "family",
             Self::Honeypot => "honeypot",
             Self::Lfg => "lfg",
+            Self::Logs => "logs",
             Self::Marketplace => "marketplace",
             Self::Moderation => "moderation",
             Self::Music => "music",
@@ -122,6 +125,7 @@ impl Page {
             | Self::Family
             | Self::Honeypot
             | Self::Lfg
+            | Self::Logs
             | Self::Marketplace
             | Self::Moderation
             | Self::Music
@@ -382,6 +386,16 @@ async fn section_tab(
             )),
             SectionSettings::Lfg(settings) => (view! {
                 lfg::tab(
+                    guild_id: guild_id,
+                    settings: &settings,
+                    lists: lists,
+                    state: state
+                )
+            }.boxed(
+
+            )),
+            SectionSettings::Logs(settings) => (view! {
+                logs::tab(
                     guild_id: guild_id,
                     settings: &settings,
                     lists: lists,

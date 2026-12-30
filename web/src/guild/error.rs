@@ -34,6 +34,10 @@ pub enum GuildError {
     TraderRole(String),
     #[error("that tag isn't in the forum you picked")]
     OtherForumTag(&'static str),
+    #[error("{reason}")]
+    LogChannel { field: &'static str, reason: &'static str },
+    #[error("Pick a channel first.")]
+    NoLogChannel,
     #[error("that role is already a support role")]
     DuplicateSupportRole,
     #[error("that role is already pinged")]

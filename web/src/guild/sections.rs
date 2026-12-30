@@ -1,9 +1,11 @@
+use std::collections::BTreeSet;
+
 use deadlock::db::announce::PatchAnnounceRow;
 use deadlock::db::{squad_channel, summary_channel};
 use sqlx::PgPool;
 use topcoat::context::Cx;
 use twilight_http::Client;
-use zayden_app::mod_log::{self, Source};
+use zayden_app::mod_log::{Channels, Source};
 use zayden_app::state::AppState as ZaydenAppState;
 
 use super::access::admin_app;
@@ -15,6 +17,7 @@ use super::dto::{
     GeneralSection,
     HoneypotSection,
     LfgSection,
+    LogsSection,
     MarketplaceSection,
     ModerationSection,
     MusicSection,
@@ -26,6 +29,7 @@ use super::dto::{
     TicketsSection,
 };
 use super::error::{GuildError, server_err};
+use super::logs::{channel_problems, choice_value};
 use super::parse::opt_str;
 use super::patreon::fetch_patreon_status;
 use super::support::{fetch_helper_links, fetch_support_roles};
@@ -111,22 +115,42 @@ async fn lfg_section(
     })
 }
 
+async fn logs_section(
+    cx: &Cx,
+    app: &ZaydenAppState,
+    guild_id: i64,
+) -> Result<LogsSection, GuildError> {
+    let choices = Channels::load(&app.db, guild_id).await.map_err(server_err)?;
+    let used: BTreeSet<i64> = Source::EACH
+        .into_iter()
+        .filter_map(|source| choices.channel(source))
+        .collect();
+    let used: Vec<i64> = used.into_iter().collect();
+    let problems =
+        channel_problems(cx, app, guild_id, &used).await.unwrap_or_else(|error| {
+            tracing::warn!(guild_id, %error, "cannot check the log channels");
+            Vec::new()
+        });
+
+    Ok(LogsSection { choices, problems })
+}
+
 async fn marketplace_section(
     app: &ZaydenAppState,
     guild_id: i64,
 ) -> Result<MarketplaceSection, GuildError> {
-    let (market, log_channel, report_channel) = tokio::join!(
+    let (market, logs) = tokio::join!(
         app.settings.market.get(guild_id),
-        mod_log::channel(&app.db, guild_id, Source::Marketplace),
-        mod_log::own_channel(&app.db, guild_id, Source::MarketplaceReports),
+        Channels::load(&app.db, guild_id),
     );
     let market = market.map_err(server_err)?;
+    let logs = logs.map_err(server_err)?;
 
     Ok(MarketplaceSection {
         forum_id: opt_str(market.forum_id),
         trader_role_id: opt_str(market.trader_role_id),
-        log_channel_id: opt_str(log_channel.map_err(server_err)?),
-        report_channel_id: opt_str(report_channel.map_err(server_err)?),
+        log_channel_id: choice_value(logs.choice(Source::Marketplace)),
+        report_channel_id: choice_value(logs.choice(Source::MarketplaceReports)),
         report_role_id: opt_str(market.report_role_id),
         min_member_days: market.min_member_days.to_string(),
         daily_posts: market.daily_posts.to_string(),
@@ -288,6 +312,7 @@ pub async fn get_section_settings(
             SectionSettings::Honeypot(honeypot_section(app, guild_id).await?)
         },
         "lfg" => SectionSettings::Lfg(lfg_section(app, guild_id).await?),
+        "logs" => SectionSettings::Logs(logs_section(cx, app, guild_id).await?),
         "marketplace" => {
             SectionSettings::Marketplace(marketplace_section(app, guild_id).await?)
         },

@@ -10,6 +10,7 @@ fn section_titles_name_the_page() {
         ("family", "Family - Zayden Dashboard"),
         ("honeypot", "Honeypot - Zayden Dashboard"),
         ("lfg", "LFG - Zayden Dashboard"),
+        ("logs", "Logs - Zayden Dashboard"),
         ("marketplace", "Marketplace - Zayden Dashboard"),
         ("moderation", "Moderation - Zayden Dashboard"),
         ("music", "Music - Zayden Dashboard"),

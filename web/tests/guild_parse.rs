@@ -1,6 +1,7 @@
 //! How settings saves read the strings their forms submit.
 
 use web::guild::GuildError;
+use web::guild::logs::{LOG_OFF, choice_value, parse_choice};
 use web::guild::parse::{
     opt_str,
     parse_answer_max_tokens,
@@ -18,6 +19,7 @@ use web::guild::parse::{
     parse_wiki_locale,
     parse_wiki_url,
 };
+use zayden_app::mod_log::Choice;
 
 #[test]
 fn a_blank_or_unparsable_id_clears_the_setting() {
@@ -170,4 +172,24 @@ fn faq_tuning_defaults_and_clamps() {
     assert!((parse_answer_temperature("-1") - 0.0).abs() < f32::EPSILON);
     assert!((parse_answer_temperature("3.5") - 2.0).abs() < f32::EPSILON);
     assert!((parse_answer_temperature(" 0.7 ") - 0.7).abs() < f32::EPSILON);
+}
+
+#[test]
+fn a_log_choice_reads_back_as_it_was_written() {
+    for choice in [Choice::Follow, Choice::Off, Choice::Channel(42)] {
+        let value = choice_value(choice);
+        assert_eq!(parse_choice("all", &value, true), Ok(choice), "{value:?}");
+    }
+    assert_eq!(choice_value(Choice::Off), LOG_OFF);
+    assert_eq!(parse_choice("all", " 42 ", false), Ok(Choice::Channel(42)));
+    assert_eq!(parse_choice("all", "  ", false), Ok(Choice::Follow));
+}
+
+#[test]
+fn a_junk_log_choice_is_neither_follow_nor_off() {
+    let refused = Err(GuildError::InvalidField("all"));
+    for raw in ["abc", "0", "-5", "4.2", "Off", "99999999999999999999"] {
+        assert_eq!(parse_choice("all", raw, true), refused, "{raw:?}");
+    }
+    assert_eq!(parse_choice("all", LOG_OFF, false), refused);
 }
