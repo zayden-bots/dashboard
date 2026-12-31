@@ -68,6 +68,7 @@ use crate::auth::{
     list_guild_roles,
 };
 use crate::guild::dto::Tier;
+use crate::guild::editor;
 use crate::guild::seat::{ZAYDEN_ONLY, seat};
 use crate::guild::tier::guild_server_tier;
 
@@ -348,7 +349,8 @@ pub async fn add_counting_channel(
     require_game_channel(cx, &form.guild, channel).await?;
 
     let pro = is_pro(cx, guild_id).await;
-    match settings::add_channel(pool, ZAYDEN_ONLY, guild_id, channel, pro)
+    let by = editor(cx).await?;
+    match settings::add_channel(pool, ZAYDEN_ONLY, guild_id, channel, pro, by)
         .await
         .map_err(counting_error)?
     {
@@ -366,7 +368,7 @@ pub async fn remove_counting_channel(
 
     let channel = parse_channel(&form.channel_id)?;
 
-    if !settings::remove_channel(pool, guild_id, channel)
+    if !settings::remove_channel(pool, guild_id, channel, editor(cx).await?)
         .await
         .map_err(counting_error)?
     {
@@ -426,7 +428,7 @@ pub async fn save_counting_rules(
         global_listed: Some(flag(&form.global_listed)?),
     };
 
-    settings::update_rules(pool, guild_id, channel, patch)
+    settings::update_rules(pool, guild_id, channel, patch, editor(cx).await?)
         .await
         .map_err(counting_error)?;
 
@@ -463,9 +465,10 @@ pub async fn save_counting_goal(
     let pool = db_pool(cx)?;
 
     let goal = parse_goal(&form.goal)?;
-    let config = settings::set_goal(pool, guild_id, channel, goal)
-        .await
-        .map_err(counting_error)?;
+    let config =
+        settings::set_goal(pool, guild_id, channel, goal, editor(cx).await?)
+            .await
+            .map_err(counting_error)?;
 
     if config.topic {
         ensure_topic(cx, pool, guild_id, channel).await?;
@@ -510,7 +513,8 @@ pub async fn save_counting_mode(
         return Ok(());
     }
 
-    store::set_mode(pool, guild_id, channel, Some(system), Some(sequence))
+    let by = editor(cx).await?;
+    store::set_mode(pool, guild_id, channel, Some(system), Some(sequence), by)
         .await
         .map_err(mode_error)?;
 
@@ -531,7 +535,7 @@ pub async fn set_counting_count(
         Some(bounded(&form.value, "value")?)
     };
 
-    store::set_count(pool, guild_id, channel, value)
+    store::set_count(pool, guild_id, channel, value, editor(cx).await?)
         .await
         .map_err(counting_error)?;
 
@@ -559,7 +563,8 @@ pub async fn save_counting_fail_role(
         (Some(role.cast_signed()), minutes)
     };
 
-    settings::set_fail_role(pool, guild_id, channel, role_id, minutes)
+    let by = editor(cx).await?;
+    settings::set_fail_role(pool, guild_id, channel, role_id, minutes, by)
         .await
         .map_err(counting_error)?;
 
@@ -577,7 +582,8 @@ pub async fn add_counting_bypass(
     let role = parse_snowflake("role id", &form.role_id)?;
     find_role(cx, guild_id, role).await?;
 
-    settings::add_bypass_role(pool, guild_id, channel, role.cast_signed())
+    let by = editor(cx).await?;
+    settings::add_bypass_role(pool, guild_id, channel, role.cast_signed(), by)
         .await
         .map_err(counting_error)?;
 
@@ -594,7 +600,8 @@ pub async fn remove_counting_bypass(
 
     let role = parse_snowflake("role id", &form.role_id)?;
 
-    settings::remove_bypass_role(pool, guild_id, channel, role.cast_signed())
+    let by = editor(cx).await?;
+    settings::remove_bypass_role(pool, guild_id, channel, role.cast_signed(), by)
         .await
         .map_err(counting_error)?;
 
@@ -629,9 +636,11 @@ pub async fn save_counting_webhook(
 
     let enabled = flag(&form.enabled)?;
     let http = guild_client(cx, guild_id).await?;
+    // Fetched before a webhook is made, so a failure can't leave one behind.
+    let by = editor(cx).await?;
 
     if !enabled {
-        let (_config, old) = settings::disable_webhook(pool, guild_id, channel)
+        let (_config, old) = settings::disable_webhook(pool, guild_id, channel, by)
             .await
             .map_err(counting_error)?;
         if let Some(old) = old {
@@ -654,7 +663,7 @@ pub async fn save_counting_webhook(
         .map_err(counting_error)?
         .is_some()
     {
-        settings::enable_webhook(pool, guild_id, channel, None)
+        settings::enable_webhook(pool, guild_id, channel, None, by)
             .await
             .map_err(counting_error)?;
         return Ok(());
@@ -687,22 +696,22 @@ pub async fn save_counting_webhook(
         return Err(EngagementError::CountingWebhookFailed);
     };
 
-    let (_config, inserted) =
-        match settings::enable_webhook(pool, guild_id, channel, Some((id, &token)))
-            .await
-        {
-            Ok(saved) => saved,
-            Err(error) => {
-                delete_webhook(
-                    &http,
-                    id,
-                    Some(&token),
-                    "Counting webhook not saved",
-                )
+    let (_config, inserted) = match settings::enable_webhook(
+        pool,
+        guild_id,
+        channel,
+        Some((id, &token)),
+        by,
+    )
+    .await
+    {
+        Ok(saved) => saved,
+        Err(error) => {
+            delete_webhook(&http, id, Some(&token), "Counting webhook not saved")
                 .await;
-                return Err(counting_error(error));
-            },
-        };
+            return Err(counting_error(error));
+        },
+    };
     if !inserted {
         delete_webhook(&http, id, Some(&token), "Duplicate counting webhook").await;
     }
@@ -719,7 +728,7 @@ pub async fn save_counting_cap(
 
     let cap = whole(&form.cap, EngagementError::CountingSavesCap)?;
 
-    saves::set_cap(pool, ZAYDEN_ONLY, guild_id, cap)
+    saves::set_cap(pool, ZAYDEN_ONLY, guild_id, cap, editor(cx).await?)
         .await
         .map_err(counting_error)?;
 

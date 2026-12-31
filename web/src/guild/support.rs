@@ -179,8 +179,10 @@ pub async fn add_support_role(
         .ensure_in(cx, guild_id)
         .await?;
 
+    let by = editor(cx).await?;
     let added =
-        SupportRoles::add(pool, ticket_guild(guild_id), RoleId::new(role)).await?;
+        SupportRoles::add(pool, ticket_guild(guild_id), RoleId::new(role), by)
+            .await?;
 
     if added { Ok(()) } else { Err(GuildError::DuplicateSupportRole) }
 }
@@ -194,7 +196,9 @@ pub async fn remove_support_role(
 
     let role = parse_role(&form.role_id)?;
 
-    SupportRoles::remove(pool, ticket_guild(guild_id), RoleId::new(role)).await?;
+    let by = editor(cx).await?;
+    SupportRoles::remove(pool, ticket_guild(guild_id), RoleId::new(role), by)
+        .await?;
 
     Ok(())
 }
@@ -276,7 +280,8 @@ pub async fn add_helper_link(
     let user = parse_user(&form.user_id)?;
     let link = parse_link(&form.link)?;
 
-    HelperLinks::set(pool, ticket_guild(guild_id), UserId::new(user), &link)
+    let by = editor(cx).await?;
+    HelperLinks::set(pool, ticket_guild(guild_id), UserId::new(user), &link, by)
         .await
         .map_err(server_err)
 }
@@ -290,7 +295,8 @@ pub async fn remove_helper_link(
 
     let user = parse_user(&form.user_id)?;
 
-    HelperLinks::remove(pool, ticket_guild(guild_id), UserId::new(user)).await?;
+    let by = editor(cx).await?;
+    HelperLinks::remove(pool, ticket_guild(guild_id), UserId::new(user), by).await?;
 
     Ok(())
 }

@@ -13,6 +13,7 @@ use topcoat::router::response::{IntoResponse, Response};
 use topcoat::router::{Body, Next, OriginPolicy, StatusCode, layer, route, segment};
 use tracing::warn;
 use zayden_app::events::Channel;
+use zayden_app::mod_log::Editor;
 use zayden_app::state::AppState;
 
 use super::access::guild_admin;
@@ -30,6 +31,7 @@ use super::oauth::{
 use super::reply::{acknowledge, redirect, reject};
 use crate::auth::{app_state, require_session, web_state};
 use crate::guild::dto::youtube::{OUTCOME_PARAM, YoutubeOutcome};
+use crate::guild::seat::ZAYDEN_ONLY;
 
 segment!(kind: Group);
 
@@ -177,8 +179,8 @@ async fn connect(
         &app.db,
         guild_id,
         &channel,
-        user_id,
         &random_hex(),
+        Editor { user: user_id, slot: ZAYDEN_ONLY },
     )
     .await
     {

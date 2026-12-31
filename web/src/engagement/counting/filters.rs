@@ -14,6 +14,7 @@ use crate::auth::{db_pool, guild_client};
 use crate::engagement::error::{EngagementError, server_err};
 use crate::engagement::form::form_args;
 use crate::engagement::games::{parse_channel, zayden_guild};
+use crate::guild::editor;
 
 const SEND: Permissions =
     Permissions::SEND_MESSAGES.union(Permissions::SEND_MESSAGES_IN_THREADS);
@@ -38,7 +39,7 @@ pub async fn add_counting_filter(
     let channel = parse_channel(&form.channel_id)?;
     let pool = db_pool(cx)?;
 
-    filter::add(pool, guild_id, channel, &form.pattern)
+    filter::add(pool, guild_id, channel, &form.pattern, editor(cx).await?)
         .await
         .map_err(counting_error)?;
 
@@ -58,7 +59,11 @@ pub async fn remove_counting_filter(
         .trim()
         .parse::<i64>()
         .map_err(|_e| EngagementError::CountingFilterMissing)?;
-    if !filter::remove(pool, guild_id, channel, id).await.map_err(counting_error)? {
+    let by = editor(cx).await?;
+    if !filter::remove(pool, guild_id, channel, id, by)
+        .await
+        .map_err(counting_error)?
+    {
         return Err(EngagementError::CountingFilterMissing);
     }
 

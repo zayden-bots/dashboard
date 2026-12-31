@@ -14,6 +14,7 @@ use crate::auth::{
     db_pool,
     list_guild_channels,
 };
+use crate::guild::editor;
 use crate::guild::seat::{self, SeatView};
 
 form_args! {
@@ -89,7 +90,8 @@ pub async fn save_trivia(cx: &Cx, form: &TriviaForm) -> Result<(), EngagementErr
         review_correct: flag(&form.review_correct)?,
     };
 
-    config::save(pool, seat.guild_id, seat.slot, &settings)
+    let by = editor(cx).await?;
+    config::save(pool, seat.guild_id, seat.slot, &settings, by)
         .await
         .map_err(|e| super::party::party_error(e, None))
 }

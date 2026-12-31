@@ -3,7 +3,7 @@ use youtube::{YoutubeAnnounceRow, YoutubeConnection};
 use zayden_app::delivery::DeliveryKind;
 use zayden_app::state::AppState as ZaydenAppState;
 
-use super::access::admin_app;
+use super::access::{admin_app, editor};
 use super::announce::{
     PingRoleForm,
     new_ping_role,
@@ -56,7 +56,7 @@ pub async fn save_youtube_settings(
     let channel_id = form.channel_id.trim();
 
     if channel_id.is_empty() {
-        YoutubeAnnounceRow::delete(&app.db, guild_id)
+        YoutubeAnnounceRow::delete(&app.db, guild_id, editor(cx).await?)
             .await
             .map(|_removed| ())
             .map_err(server_err)?;
@@ -74,7 +74,8 @@ pub async fn save_youtube_settings(
         delivery::poster(cx, guild_id, DeliveryKind::Youtube, choice).await?;
     ensure_bot_can_post(cx, guild_id, channel_id, poster).await?;
 
-    YoutubeAnnounceRow::upsert(&app.db, guild_id, channel_id, message)
+    let by = editor(cx).await?;
+    YoutubeAnnounceRow::upsert(&app.db, guild_id, channel_id, message, by)
         .await
         .map_err(server_err)?;
 
@@ -101,6 +102,7 @@ pub async fn add_youtube_ping_role(
         guild_id,
         role,
         ping_role_limit(),
+        editor(cx).await?,
     )
     .await
     .map_err(server_err)?;
@@ -124,7 +126,8 @@ pub async fn remove_youtube_ping_role(
 
     let role = parse_role(&form.role_id)?.cast_signed();
 
-    let removed = YoutubeAnnounceRow::remove_ping_role(&app.db, guild_id, role)
+    let by = editor(cx).await?;
+    let removed = YoutubeAnnounceRow::remove_ping_role(&app.db, guild_id, role, by)
         .await
         .map_err(server_err)?;
 
@@ -137,8 +140,10 @@ pub async fn disconnect_youtube(
 ) -> Result<(), GuildError> {
     let (guild_id, app) = admin_app(cx, &form.guild).await?;
 
-    let Some(channel_id) =
-        YoutubeConnection::delete(&app.db, guild_id).await.map_err(server_err)?
+    let by = editor(cx).await?;
+    let Some(channel_id) = YoutubeConnection::delete(&app.db, guild_id, by)
+        .await
+        .map_err(server_err)?
     else {
         return Ok(());
     };

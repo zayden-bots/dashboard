@@ -5,7 +5,7 @@ use ticket::{FaqArticle, NewArticle};
 use topcoat::context::Cx;
 
 use crate::form::fold;
-use crate::guild::{GuildError, admin_app};
+use crate::guild::{GuildError, admin_app, editor};
 
 const LIST_LIMIT: i64 = 200;
 const TIME_FORMAT: &str = "%-d %b %Y, %H:%M UTC";
@@ -94,9 +94,10 @@ pub(super) async fn save_faq_article(
         tags: &tags,
     };
 
+    let by = editor(cx).await?;
     let saved = match id {
-        None => FaqArticle::create(&app.db, guild_id, article).await?,
-        Some(id) => FaqArticle::update(&app.db, guild_id, id, article)
+        None => FaqArticle::create(&app.db, guild_id, article, by).await?,
+        Some(id) => FaqArticle::update(&app.db, guild_id, id, article, by)
             .await?
             .ok_or(ArticleError::NoSuchArticle)?,
     };
@@ -111,7 +112,7 @@ pub(super) async fn delete_faq_article(
 ) -> Result<(), ArticleError> {
     let (guild_id, app) = admin_app(cx, guild).await?;
 
-    FaqArticle::delete(&app.db, guild_id, id).await?;
+    FaqArticle::remove(&app.db, guild_id, id, editor(cx).await?).await?;
 
     Ok(())
 }

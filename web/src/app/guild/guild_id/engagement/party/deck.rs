@@ -5,7 +5,7 @@ use topcoat::context::Cx;
 use topcoat::runtime::{PrefetchMode, link_attrs};
 use topcoat::view::{View, ViewExt, attributes, component, view};
 
-use super::{ADD_FORM, DECK, EDIT_FORM, PAGE, PartyAction, kind_label};
+use super::{ADD_FORM, DECK, EDIT_FORM, PAGE, PartyAction};
 use crate::app::guild::guild_id::engagement::action::{
     form_action,
     page_href,
@@ -59,7 +59,7 @@ pub(super) async fn deck_section(
                         #[key(kind.as_str())]
                         for kind in &kinds {
                             <option value=(kind.as_str()) selected=(*kind == deck.kind)>
-                                (kind_label(*kind))
+                                (kind.label())
                             </option>
                         }
                     )

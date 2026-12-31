@@ -215,11 +215,15 @@ pub(super) fn any_board(key: &str) -> Option<(&'static str, &'static BoardDef)> 
 }
 
 pub(super) fn any_stat(key: &str) -> Option<StatInfo> {
-    CATALOG
-        .iter()
-        .flat_map(|source| source.stats)
-        .find(|stat| stat.key == key)
-        .copied()
+    every_stat().find(|stat| stat.key == key)
+}
+
+pub(super) fn every_stat() -> impl Iterator<Item = StatInfo> {
+    CATALOG.iter().flat_map(|source| source.stats).copied()
+}
+
+pub(super) fn every_board() -> impl Iterator<Item = &'static BoardDef> {
+    CATALOG.iter().filter_map(|source| source.boards.as_ref()).flat_map(|b| b.defs)
 }
 
 /// One bot's address on the page, on the board closest to the current one.

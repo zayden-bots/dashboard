@@ -70,11 +70,13 @@ use zayden_app::applications::Slot;
 use zayden_app::config::BotConfig;
 use zayden_app::entitlement::{EntitlementScope, Tier};
 use zayden_app::guilds::GuildPresence;
+use zayden_app::mod_log::Editor;
 use zayden_app::state::AppState as ZaydenAppState;
 
 type TestResult<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 type Fields = Vec<(&'static str, &'static str)>;
 
+const BY: Editor = Editor { user: 5, slot: Slot::Zayden };
 const ADMIN: &str = "session=admin-token";
 const MEMBER: &str = "session=member-token";
 const OPERATOR: &str = "session=operator-token";
@@ -1311,6 +1313,7 @@ async fn counting_boards_name_channels_here_and_servers_globally(pool: PgPool) {
             guild,
             channel,
             true,
+            BY,
         )
         .await
         .unwrap();
@@ -1322,6 +1325,7 @@ async fn counting_boards_name_channels_here_and_servers_globally(pool: PgPool) {
                 global_listed: Some(true),
                 ..counting::settings::RulesPatch::default()
             },
+            BY,
         )
         .await
         .unwrap();
@@ -1812,7 +1816,7 @@ async fn no_xp_channels_are_added_listed_removed_and_capped(pool: PgPool) {
     assert_eq!(::levels::blocked::list(&app.pool, 7).await.unwrap(), [21]);
 
     for id in 1000..1049 {
-        assert!(::levels::blocked::add(&app.pool, 7, id).await.unwrap());
+        assert!(::levels::blocked::add(&app.pool, 7, id, BY).await.unwrap());
     }
     assert_eq!(
         post("add", "22").await,

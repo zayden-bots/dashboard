@@ -39,10 +39,12 @@ use zayden_app::applications::{
 use zayden_app::config::BotConfig;
 use zayden_app::delivery::{DeliveryKind, DeliveryStore, NewHook};
 use zayden_app::guilds::GuildPresence;
+use zayden_app::mod_log::Editor;
 use zayden_app::state::AppState as ZaydenAppState;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
+const BY: Editor = Editor { user: 5, slot: Slot::Zayden };
 const MEMBER: &str = "session=member-token";
 const FORM: &str = "application/x-www-form-urlencoded";
 const TEST_POOL_CONNECTIONS: u32 = 2;
@@ -442,12 +444,12 @@ async fn connect_youtube(pool: &PgPool, channel: Option<i64>) -> TestResult {
             title: "Seed Channel".to_owned(),
             uploads_playlist_id: "UU123".to_owned(),
         },
-        41,
         "s",
+        Editor { user: 41, slot: Slot::Zayden },
     )
     .await?;
     if let Some(channel) = channel {
-        YoutubeAnnounceRow::upsert(pool, 7, channel, None).await?;
+        YoutubeAnnounceRow::upsert(pool, 7, channel, None, BY).await?;
     }
     Ok(())
 }
@@ -556,7 +558,7 @@ async fn the_seat_choice_clears_the_binding(
     let pool = test_pool(options, connect).await.unwrap();
     both_bots(&pool).await.unwrap();
     connect_youtube(&pool, Some(101)).await.unwrap();
-    DeliveryStore::bind_application(&pool, DeliveryKind::Youtube, 7, Some(3))
+    DeliveryStore::bind_application(&pool, DeliveryKind::Youtube, 7, Some(3), BY)
         .await
         .unwrap();
     let app = harness(&pool).await.unwrap();
@@ -581,7 +583,7 @@ async fn a_form_without_the_field_keeps_the_binding(
     let pool = test_pool(options, connect).await.unwrap();
     both_bots(&pool).await.unwrap();
     connect_youtube(&pool, Some(101)).await.unwrap();
-    DeliveryStore::bind_application(&pool, DeliveryKind::Youtube, 7, Some(3))
+    DeliveryStore::bind_application(&pool, DeliveryKind::Youtube, 7, Some(3), BY)
         .await
         .unwrap();
     let app = harness(&pool).await.unwrap();
@@ -688,7 +690,7 @@ async fn resaving_with_a_departed_bound_bot_keeps_the_binding(
     register(&pool, 3, Slot::Maria, "Maria").await.unwrap();
     join(&pool, 1).await.unwrap();
     connect_youtube(&pool, Some(101)).await.unwrap();
-    DeliveryStore::bind_application(&pool, DeliveryKind::Youtube, 7, Some(3))
+    DeliveryStore::bind_application(&pool, DeliveryKind::Youtube, 7, Some(3), BY)
         .await
         .unwrap();
     let app = harness(&pool).await.unwrap();
@@ -718,7 +720,7 @@ async fn the_page_shows_paused_when_the_bound_bot_left(
     register(&pool, 3, Slot::Maria, "Maria").await.unwrap();
     join(&pool, 1).await.unwrap();
     connect_youtube(&pool, Some(101)).await.unwrap();
-    DeliveryStore::bind_application(&pool, DeliveryKind::Youtube, 7, Some(3))
+    DeliveryStore::bind_application(&pool, DeliveryKind::Youtube, 7, Some(3), BY)
         .await
         .unwrap();
     let app = harness(&pool).await.unwrap();
@@ -762,9 +764,9 @@ async fn the_deadlock_squad_form_binds_its_own_table(
 ) {
     let pool = test_pool(options, connect).await.unwrap();
     both_bots(&pool).await.unwrap();
-    PatchAnnounceRow::upsert(&pool, 7, 101, None, false).await.unwrap();
-    summary_channel::upsert(&pool, 7, 101).await.unwrap();
-    squad_channel::upsert(&pool, 7, 101).await.unwrap();
+    PatchAnnounceRow::upsert(&pool, 7, 101, None, false, BY).await.unwrap();
+    summary_channel::upsert(&pool, 7, 101, BY).await.unwrap();
+    squad_channel::upsert(&pool, 7, 101, BY).await.unwrap();
     let app = harness(&pool).await.unwrap();
 
     app.saved(

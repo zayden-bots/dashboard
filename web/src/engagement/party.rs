@@ -16,10 +16,10 @@ use crate::auth::{
     ChannelInfo,
     admin_guild_id,
     app_state,
-    current_user_id,
     db_pool,
     list_guild_channels,
 };
+use crate::guild::editor;
 use crate::guild::seat::{self, SeatView};
 
 pub const DECK_PAGE_SIZE: usize = 50;
@@ -551,7 +551,8 @@ pub async fn save_kinds(cx: &Cx, form: &KindsForm) -> Result<(), EngagementError
         .filter(|kind| !form.enabled.contains(kind))
         .collect();
 
-    settings::set_disabled_kinds(pool, seat.guild_id, seat.slot, &disabled)
+    let by = editor(cx).await?;
+    settings::set_disabled_kinds(pool, seat.guild_id, seat.slot, &disabled, by)
         .await
         .map_err(|e| party_error(e, None))
 }
@@ -590,7 +591,8 @@ pub async fn save_qotd(cx: &Cx, form: &QotdForm) -> Result<(), EngagementError> 
     let channel =
         i64::try_from(channel).map_err(|_e| EngagementError::QotdChannel)?;
 
-    settings::set_qotd(pool, seat.guild_id, seat.slot, Some(channel), Some(hour))
+    let by = editor(cx).await?;
+    settings::set_qotd(pool, seat.guild_id, seat.slot, Some(channel), Some(hour), by)
         .await
         .map_err(|e| party_error(e, None))
 }
@@ -603,7 +605,9 @@ pub async fn qotd_off(cx: &Cx, form: &SeatForm) -> Result<(), EngagementError> {
         .await
         .map_err(|e| party_error(e, None))?;
 
-    settings::set_qotd(pool, seat.guild_id, seat.slot, None, current.qotd_hour_utc)
+    let hour = current.qotd_hour_utc;
+    let by = editor(cx).await?;
+    settings::set_qotd(pool, seat.guild_id, seat.slot, None, hour, by)
         .await
         .map_err(|e| party_error(e, None))
 }
@@ -614,10 +618,11 @@ fn new_prompt(form: &PromptForm) -> NewPrompt {
 
 pub async fn add_prompt(cx: &Cx, form: &PromptForm) -> Result<(), EngagementError> {
     let seat = resolve_seat(cx, &form.guild, &form.bot).await?;
-    let author = current_user_id(cx).await?;
     let pool = db_pool(cx)?;
+    let by = editor(cx).await?;
 
-    deck::add(pool, seat.guild_id, seat.rating, form.kind, new_prompt(form), author)
+    let new = new_prompt(form);
+    deck::add(pool, seat.guild_id, seat.rating, form.kind, new, seat.slot, by)
         .await
         .map_err(|e| party_error(e, Some(form.kind)))?;
 
@@ -626,11 +631,12 @@ pub async fn add_prompt(cx: &Cx, form: &PromptForm) -> Result<(), EngagementErro
 
 pub async fn edit_prompt(cx: &Cx, form: &PromptForm) -> Result<(), EngagementError> {
     let seat = resolve_seat(cx, &form.guild, &form.bot).await?;
-    let author = current_user_id(cx).await?;
     let pool = db_pool(cx)?;
     let id = form.id.ok_or(EngagementError::MissingField("id"))?;
+    let by = editor(cx).await?;
 
-    deck::update(pool, seat.guild_id, seat.rating, id, new_prompt(form), author)
+    let new = new_prompt(form);
+    deck::update(pool, seat.guild_id, seat.rating, id, new, seat.slot, by)
         .await
         .map_err(|e| party_error(e, Some(form.kind)))?;
 
@@ -642,11 +648,12 @@ pub async fn replace_prompt(
     form: &PromptForm,
 ) -> Result<(), EngagementError> {
     let seat = resolve_seat(cx, &form.guild, &form.bot).await?;
-    let author = current_user_id(cx).await?;
     let pool = db_pool(cx)?;
     let id = form.id.ok_or(EngagementError::MissingField("id"))?;
+    let by = editor(cx).await?;
 
-    deck::replace(pool, seat.guild_id, seat.rating, id, new_prompt(form), author)
+    let new = new_prompt(form);
+    deck::replace(pool, seat.guild_id, seat.rating, id, new, seat.slot, by)
         .await
         .map_err(|e| party_error(e, Some(form.kind)))?;
 
@@ -661,9 +668,18 @@ pub async fn set_prompt_hidden(
     let seat = resolve_seat(cx, &form.guild, &form.bot).await?;
     let pool = db_pool(cx)?;
 
-    deck::set_hidden(pool, seat.guild_id, seat.rating, form.id, hidden)
-        .await
-        .map_err(|e| party_error(e, Some(form.kind)))
+    let by = editor(cx).await?;
+    deck::set_hidden(
+        pool,
+        seat.guild_id,
+        seat.rating,
+        form.id,
+        hidden,
+        seat.slot,
+        by,
+    )
+    .await
+    .map_err(|e| party_error(e, Some(form.kind)))
 }
 
 pub async fn set_prompt_active(
@@ -674,7 +690,16 @@ pub async fn set_prompt_active(
     let seat = resolve_seat(cx, &form.guild, &form.bot).await?;
     let pool = db_pool(cx)?;
 
-    deck::set_active(pool, seat.guild_id, seat.rating, form.id, active)
-        .await
-        .map_err(|e| party_error(e, Some(form.kind)))
+    let by = editor(cx).await?;
+    deck::set_active(
+        pool,
+        seat.guild_id,
+        seat.rating,
+        form.id,
+        active,
+        seat.slot,
+        by,
+    )
+    .await
+    .map_err(|e| party_error(e, Some(form.kind)))
 }

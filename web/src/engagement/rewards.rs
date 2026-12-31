@@ -14,6 +14,8 @@ use super::boards::{
     RewardCatalog,
     any_board,
     any_stat,
+    every_board,
+    every_stat,
     member_names,
     offered_payouts,
     reward_catalog,
@@ -29,11 +31,11 @@ use crate::auth::{
     RoleInfo,
     admin_guild_id,
     app_state,
-    current_user_id,
     db_pool,
     guild_admin_context,
     list_guild_channels,
 };
+use crate::guild::editor;
 use crate::guild::seat::{self, SeatView};
 
 pub const MAX_THRESHOLD: i64 = 1_000_000_000_000;
@@ -548,14 +550,14 @@ pub async fn add_milestone(
     .await?;
 
     let rule = rules::NewRule {
-        stat: parsed.stat.key,
+        stat: &parsed.stat,
         threshold: parsed.threshold,
         role_id: parsed.role_id,
         sticky: parsed.sticky,
-        created_by: current_user_id(cx).await?,
     };
+    let by = editor(cx).await?;
     let mut conn = db_pool(cx)?.acquire().await?;
-    match rules::add(&mut conn, seat.guild_id, seat.slot, &rule).await? {
+    match rules::add(&mut conn, seat.guild_id, seat.slot, &rule, by).await? {
         rules::Added::Saved(_) => Ok(()),
         rules::Added::Exists => Err(EngagementError::RewardExists),
         rules::Added::Full => Err(EngagementError::RewardFull(rules::MAX_RULES)),
@@ -569,9 +571,11 @@ pub async fn remove_milestone(
     let seat = resolve_seat(cx, &form.guild, &form.bot).await?;
     let id = row_id(&form.id)?;
     require_manage_roles(cx, &form.guild).await?;
+    let stats: Vec<_> = every_stat().collect();
 
+    let by = editor(cx).await?;
     let mut conn = db_pool(cx)?.acquire().await?;
-    if rules::remove(&mut conn, seat.guild_id, seat.slot, id).await? {
+    if rules::remove(&mut conn, seat.guild_id, seat.slot, id, &stats, by).await? {
         Ok(())
     } else {
         Err(EngagementError::RewardMissing)
@@ -601,10 +605,10 @@ pub async fn add_badge(cx: &Cx, form: &BadgeForm) -> Result<(), EngagementError>
         threshold: parsed.threshold,
         name: &form.name,
         colour: parsed.colour,
-        created_by: current_user_id(cx).await?,
     };
+    let by = editor(cx).await?;
     let mut conn = db_pool(cx)?.acquire().await?;
-    badges::add(&mut conn, &badge).await.map_err(badge_error)?;
+    badges::add(&mut conn, &badge, by).await.map_err(badge_error)?;
 
     Ok(())
 }
@@ -615,8 +619,11 @@ pub async fn remove_badge(
 ) -> Result<(), EngagementError> {
     let seat = resolve_seat(cx, &form.guild, &form.bot).await?;
     let id = row_id(&form.id)?;
+    let stats: Vec<_> = every_stat().collect();
 
-    if badges::remove(db_pool(cx)?, seat.guild_id, seat.slot, id).await? {
+    let by = editor(cx).await?;
+    let mut conn = db_pool(cx)?.acquire().await?;
+    if badges::remove(&mut conn, seat.guild_id, seat.slot, id, &stats, by).await? {
         Ok(())
     } else {
         Err(EngagementError::RewardMissing)
@@ -653,10 +660,10 @@ pub async fn add_podium(cx: &Cx, form: &PodiumForm) -> Result<(), EngagementErro
         places: parsed.places,
         role_id: parsed.role_id,
         announce_channel_id: parsed.announce_channel_id,
-        created_by: current_user_id(cx).await?,
     };
+    let by = editor(cx).await?;
     let mut conn = db_pool(cx)?.acquire().await?;
-    match podium::add(&mut conn, seat.guild_id, seat.slot, &rule).await? {
+    match podium::add(&mut conn, seat.guild_id, seat.slot, &rule, by).await? {
         podium::Added::Saved(_) => Ok(()),
         podium::Added::Exists => Err(EngagementError::RewardExists),
         podium::Added::Full => Err(EngagementError::RewardFull(podium::MAX_RULES)),
@@ -681,8 +688,11 @@ pub async fn remove_podium(
         require_manage_roles(cx, &form.guild).await?;
     }
 
+    let boards: Vec<_> = every_board().collect();
+
+    let by = editor(cx).await?;
     let mut conn = pool.acquire().await?;
-    if podium::remove(&mut conn, seat.guild_id, seat.slot, id).await? {
+    if podium::remove(&mut conn, seat.guild_id, seat.slot, id, &boards, by).await? {
         Ok(())
     } else {
         Err(EngagementError::RewardMissing)
@@ -709,8 +719,9 @@ pub async fn add_live(cx: &Cx, form: &LiveForm) -> Result<(), EngagementError> {
         period: parsed.period,
         channel_id: parsed.channel_id,
     };
+    let by = editor(cx).await?;
     let mut conn = db_pool(cx)?.acquire().await?;
-    match posts::add_live(&mut conn, seat.guild_id, seat.slot, &post).await? {
+    match posts::add_live(&mut conn, seat.guild_id, seat.slot, &post, by).await? {
         podium::Added::Saved(_) => Ok(()),
         podium::Added::Exists => Err(EngagementError::RewardExists),
         podium::Added::Full => Err(EngagementError::RewardFull(posts::MAX_LIVE)),
@@ -724,9 +735,12 @@ pub async fn remove_live(
 ) -> Result<(), EngagementError> {
     let seat = resolve_seat(cx, &form.guild, &form.bot).await?;
     let id = row_id(&form.id)?;
+    let names: Vec<_> =
+        every_board().map(|board| (board.key, board.label)).collect();
 
+    let by = editor(cx).await?;
     let mut conn = db_pool(cx)?.acquire().await?;
-    if posts::remove(&mut conn, seat.guild_id, seat.slot, id).await? {
+    if posts::remove(&mut conn, seat.guild_id, seat.slot, id, &names, by).await? {
         Ok(())
     } else {
         Err(EngagementError::RewardMissing)
@@ -747,22 +761,26 @@ pub async fn save_results(
         let Some(post) = posted.iter().find(|post| post.payout == payout.key) else {
             return Ok(());
         };
+        let by = editor(cx).await?;
         let mut conn = pool.acquire().await?;
-        posts::remove(&mut conn, seat.guild_id, seat.slot, post.id).await?;
+        let names = [(payout.key, payout.label)];
+        posts::remove(&mut conn, seat.guild_id, seat.slot, post.id, &names, by)
+            .await?;
         return Ok(());
     };
 
     GuildIds::default().channel(Some(channel)).ensure_in(cx, seat.guild_id).await?;
     ensure_text_channel(cx, &form.guild, channel, "results_channel_id").await?;
 
+    let by = editor(cx).await?;
     let mut conn = pool.acquire().await?;
     posts::set_results(
         &mut conn,
         seat.guild_id,
         seat.slot,
-        payout.key,
-        payout.period,
+        posts::Payout { key: payout.key, period: payout.period, name: payout.label },
         channel,
+        by,
     )
     .await?;
 

@@ -25,6 +25,7 @@ use crate::engagement::error::EngagementError;
 use crate::engagement::form::form_args;
 use crate::engagement::games::{parse_channel, require_game_channel, zayden_guild};
 use crate::engagement::parse::parse_snowflake;
+use crate::guild::editor;
 
 form_args! {
     AddAutomationForm {
@@ -162,6 +163,7 @@ pub async fn add_counting_automation(
         &parsed.trigger,
         &parsed.action,
         limit,
+        editor(cx).await?,
     )
     .await
     .map_err(counting_error)?;
@@ -178,7 +180,8 @@ pub async fn remove_counting_automation(
     let pool = db_pool(cx)?;
 
     let rule = whole(&form.rule_id, EngagementError::CountingRuleMissing)?;
-    if !automation_store::remove_rule(pool, guild_id, channel, rule)
+    let by = editor(cx).await?;
+    if !automation_store::remove_rule(pool, guild_id, channel, rule, by)
         .await
         .map_err(counting_error)?
     {
@@ -226,8 +229,9 @@ pub async fn save_counting_liveboard(
     let application = application_id(cx, guild_id).await?;
 
     if form.target_channel_id.trim().is_empty() {
+        let by = editor(cx).await?;
         if let Some(old) =
-            automation_store::delete_liveboard(pool, guild_id, channel)
+            automation_store::delete_liveboard(pool, guild_id, channel, by)
                 .await
                 .map_err(counting_error)?
             && let Some(message) = old.message_id
@@ -257,9 +261,11 @@ pub async fn save_counting_liveboard(
         Err(other) => return Err(other.into()),
     }
 
-    let old = automation_store::upsert_liveboard(pool, guild_id, channel, target)
-        .await
-        .map_err(counting_error)?;
+    let by = editor(cx).await?;
+    let old =
+        automation_store::upsert_liveboard(pool, guild_id, channel, target, by)
+            .await
+            .map_err(counting_error)?;
     if let Some(old) = old
         && old.target_channel_id != target
         && let Some(message) = old.message_id

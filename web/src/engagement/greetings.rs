@@ -342,7 +342,8 @@ pub async fn add_greeting_image(
 
     let kind = GreetingKind::parse(&form.kind)?;
 
-    GreetingImage::add(pool, guild_ref(guild_id)?, kind, &form.url).await?;
+    let by = editor(cx).await?;
+    GreetingImage::add(pool, guild_ref(guild_id)?, kind, &form.url, by).await?;
 
     Ok(())
 }
@@ -360,7 +361,8 @@ pub async fn remove_greeting_image(
         .parse::<i32>()
         .map_err(|_e| EngagementError::Invalid("image id"))?;
 
-    let removed = GreetingImage::remove(pool, guild_ref(guild_id)?, id).await?;
+    let by = editor(cx).await?;
+    let removed = GreetingImage::remove(pool, guild_ref(guild_id)?, id, by).await?;
 
     if removed { Ok(()) } else { Err(EngagementError::ImageNotFound) }
 }

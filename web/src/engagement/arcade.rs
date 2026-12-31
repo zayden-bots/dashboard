@@ -12,6 +12,7 @@ use super::games::{
     zayden_present,
 };
 use crate::auth::{ChannelInfo, admin_guild_id, db_pool, list_guild_channels};
+use crate::guild::editor;
 
 pub const MAX_PIE_CHANNELS: usize = 10;
 
@@ -93,7 +94,8 @@ pub async fn add_pie_channel(
         return Err(EngagementError::ChannelAlreadyListed);
     }
 
-    settings::add_pie_channel(pool, guild_id, channel)
+    let by = editor(cx).await?;
+    settings::add_pie_channel(pool, guild_id, channel, by)
         .await
         .map_err(arcade_error)?;
 
@@ -114,7 +116,8 @@ pub async fn remove_pie_channel(
         return Err(EngagementError::ChannelNotListed);
     }
 
-    settings::remove_pie_channel(pool, guild_id, channel)
+    let by = editor(cx).await?;
+    settings::remove_pie_channel(pool, guild_id, channel, by)
         .await
         .map_err(arcade_error)?;
 
@@ -130,5 +133,6 @@ pub async fn save_pie_rate(
 
     let rate = parse_rate(&form.rate)?;
 
-    settings::set_pie_rate(pool, guild_id, rate).await.map_err(arcade_error)
+    let by = editor(cx).await?;
+    settings::set_pie_rate(pool, guild_id, rate, by).await.map_err(arcade_error)
 }

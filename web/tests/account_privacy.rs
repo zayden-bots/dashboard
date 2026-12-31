@@ -28,11 +28,13 @@ use web::state::{SessionIdentity, WebState};
 use zayden_app::applications::{ApplicationStore, NewApplication, Slot};
 use zayden_app::config::BotConfig;
 use zayden_app::guilds::GuildPresence;
+use zayden_app::mod_log::Editor;
 use zayden_app::state::AppState as ZaydenAppState;
 use zayden_app::stats::{self, Bump, StatDef};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
+const BY: Editor = Editor { user: 5, slot: Slot::Zayden };
 const MEMBER: &str = "session=member-token";
 const USER_ID: i64 = 41;
 const FORM: &str = "application/x-www-form-urlencoded";
@@ -480,15 +482,18 @@ async fn the_preview_shows_a_section_only_while_it_is_on(pool: PgPool) {
         .iter()
         .find(|stat| stat.key == "arcade.pie")
         .unwrap();
-    badges::add(&mut conn, &NewBadge {
-        guild: SERVED_GUILD,
-        slot: Slot::Zayden,
-        stat: pie,
-        threshold: 10,
-        name: "<Baker>",
-        colour: 0x00f5_9e0b,
-        created_by: USER_ID,
-    })
+    badges::add(
+        &mut conn,
+        &NewBadge {
+            guild: SERVED_GUILD,
+            slot: Slot::Zayden,
+            stat: pie,
+            threshold: 10,
+            name: "<Baker>",
+            colour: 0x00f5_9e0b,
+        },
+        BY,
+    )
     .await
     .unwrap();
     drop(conn);

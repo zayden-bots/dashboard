@@ -12,6 +12,7 @@ use topcoat::router::response::Response;
 use topcoat::router::{Body, Next, OriginPolicy, layer, route, segment};
 use tracing::{info, warn};
 use zayden_app::events::Channel;
+use zayden_app::mod_log::Editor;
 use zayden_app::state::AppState;
 
 use super::access::guild_admin;
@@ -29,6 +30,7 @@ use super::oauth::{
 use super::reply::{acknowledge, redirect, reject};
 use crate::auth::{app_state, require_session, web_state};
 use crate::guild::dto::patreon::{OUTCOME_PARAM, PatreonOutcome};
+use crate::guild::seat::ZAYDEN_ONLY;
 
 segment!(kind: Group);
 
@@ -202,9 +204,9 @@ async fn connect(
         guild_id,
         &campaign_id,
         creator_name.as_deref(),
-        user_id,
         &tokens,
         webhook.as_ref().map(|(id, secret)| (id.as_str(), secret.as_str())),
+        Editor { user: user_id, slot: ZAYDEN_ONLY },
     )
     .await;
 

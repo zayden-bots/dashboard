@@ -1,6 +1,7 @@
 use contracts::eligibility::RewardRules;
 use levels::XpSource;
 use topcoat::context::Cx;
+use zayden_app::config::Area;
 use zayden_app::parents::ensure_guild;
 
 use super::error::EngagementError;
@@ -13,6 +14,7 @@ use crate::auth::{
     db_pool,
     list_guild_channels,
 };
+use crate::guild::editor;
 
 const MAX_PERCENT: i16 = 100;
 const MAX_DAYS: i16 = 365;
@@ -130,7 +132,7 @@ pub async fn add_blocked_channel(
 
     GuildIds::default().channel(Some(channel)).ensure_in(cx, guild_id).await?;
 
-    if levels::blocked::add(pool, guild_id, channel).await? {
+    if levels::blocked::add(pool, guild_id, channel, editor(cx).await?).await? {
         Ok(())
     } else {
         Err(EngagementError::BlockedChannelListed)
@@ -145,7 +147,7 @@ pub async fn remove_blocked_channel(
     let pool = db_pool(cx)?;
     let channel = parse_channel_id(&form.channel_id)?;
 
-    if levels::blocked::remove(pool, guild_id, channel).await? {
+    if levels::blocked::remove(pool, guild_id, channel, editor(cx).await?).await? {
         Ok(())
     } else {
         Err(EngagementError::BlockedChannelMissing)
@@ -167,8 +169,9 @@ pub async fn save_xp_sources(
 ) -> Result<(), EngagementError> {
     let guild_id = admin_guild_id(cx, &form.guild).await?;
     let rows = parse_percentages(form)?;
+    let by = editor(cx).await?;
     let mut conn = db_pool(cx)?.acquire().await?;
-    levels::save_percentages(&mut conn, guild_id, &rows).await?;
+    levels::save_percentages(&mut conn, guild_id, &rows, by).await?;
 
     Ok(())
 }
@@ -188,11 +191,13 @@ pub async fn save_reward_rules(
 ) -> Result<(), EngagementError> {
     let guild_id = admin_guild_id(cx, &form.guild).await?;
     let rules = parse_reward_rules(form)?;
+    let by = editor(cx).await?;
 
     let mut tx = db_pool(cx)?.begin().await?;
+    Area::new("Rewards").lock(&mut tx, guild_id).await?;
     ensure_guild(&mut *tx, guild_id).await?;
     let old = RewardRules::load(&mut *tx, guild_id).await?;
-    rules.save(&mut *tx, guild_id).await?;
+    rules.save(&mut tx, guild_id, by).await?;
     if rules.min_account_days < old.min_account_days {
         milestones::tasks::resync_guild(&mut tx, guild_id).await?;
     }

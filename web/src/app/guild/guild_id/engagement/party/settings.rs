@@ -4,16 +4,7 @@ use topcoat::context::Cx;
 use topcoat::view::{View, ViewExt, attributes, component, view};
 use twilight_model::channel::ChannelType;
 
-use super::{
-    KINDS,
-    KINDS_FORM,
-    PAGE,
-    PartyAction,
-    QOTD,
-    QOTD_FORM,
-    QOTD_OFF_FORM,
-    kind_label,
-};
+use super::{KINDS, KINDS_FORM, PAGE, PartyAction, QOTD, QOTD_FORM, QOTD_OFF_FORM};
 use crate::app::guild::guild_id::engagement::action::form_action;
 use crate::app::guild::guild_id::engagement::state::PageState;
 use crate::auth::ChannelInfo;
@@ -87,7 +78,7 @@ pub(super) async fn kinds_section(
                                     checked=(page.settings.is_enabled(*kind))
                                 }
                             )
-                            <label for=(id.as_str())>(kind_label(*kind))</label>
+                            <label for=(id.as_str())>(kind.label())</label>
                         </div>
                     }
                 </div>

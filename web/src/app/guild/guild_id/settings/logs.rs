@@ -107,7 +107,7 @@ const ROWS: [Row; 13] = [
         source: Source::Settings,
         empty: "Same as the main log",
         may_be_off: true,
-        help: "Who changed which setting, and modules switched on or off. Not covered yet: counting, games, levels, rewards, feeds, support roles and helper links, reaction roles, and greeting channels and images.",
+        help: "Who changed which setting, on this dashboard or with a command, and modules switched on or off. Greeting channels are in the server log, because Discord stores them.",
     },
     Row {
         name: "server",

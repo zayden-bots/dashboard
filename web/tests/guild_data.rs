@@ -65,10 +65,12 @@ use web::state::{SessionUsersCache, UserGuildsCache, WebState};
 use web::util::server_error_text;
 use zayden_app::applications::Slot;
 use zayden_app::config::BotConfig;
+use zayden_app::mod_log::Editor;
 use zayden_app::state::AppState as ZaydenAppState;
 
 type TestResult<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
+const BY: Editor = Editor { user: 5, slot: Slot::Zayden };
 const ADMIN: &str = "session=admin-token";
 const MEMBER: &str = "session=member-token";
 const UPGRADE_URL: &str = "https://upgrade.example/pro";
@@ -875,7 +877,7 @@ async fn support_roles_are_listed_and_removed_without_an_ownership_check(
     pool: PgPool,
 ) {
     let app = harness(pool).await.unwrap();
-    SupportRoles::add(&app.pool, GuildId::new(7), RoleId::new(5)).await.unwrap();
+    SupportRoles::add(&app.pool, GuildId::new(7), RoleId::new(5), BY).await.unwrap();
 
     assert!(
         app.section("support-roles")
@@ -1173,7 +1175,7 @@ async fn connection_failures_are_shown_with_one_prefix(pool: PgPool) {
 #[sqlx::test(migrator = "schema::MIGRATOR")]
 async fn uncalled_guild_reads_authorize_first(pool: PgPool) {
     let app = harness(pool).await.unwrap();
-    SupportRoles::add(&app.pool, GuildId::new(7), RoleId::new(5)).await.unwrap();
+    SupportRoles::add(&app.pool, GuildId::new(7), RoleId::new(5), BY).await.unwrap();
 
     assert_eq!(
         app.text("/test/uncalled", Some(ADMIN)).await.unwrap(),

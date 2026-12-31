@@ -283,6 +283,8 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
                     "is solved or closed: its title, and the IDs of who opened it and who "
                     "closed it. For each changed setting: the ID of who changed it, and "
                     "the old and the new value, except for secrets and message texts. "
+                    "That includes the ID and the support link of a helper, and the name "
+                    "of a connected YouTube channel or Patreon account. "
                     "For each change that staff or other bots make to the server or its "
                     "members in Discord, such as a new channel, a role, a kick or a ban: "
                     "the ID of who did it, the ID or the name of what was changed, the "

@@ -24,6 +24,7 @@ use crate::auth::{
     guild_client,
     list_guild_channels,
 };
+use crate::guild::editor;
 use crate::guild::seat::ZAYDEN_ONLY;
 
 form_args! {
@@ -155,6 +156,7 @@ pub async fn add_reaction_role(
     let role = usable_id("role", role)?.get();
     let channel =
         Id::new_checked(channel).ok_or(EngagementError::Invalid("channel"))?;
+    let by = editor(cx).await?;
 
     let message = if form.message_id.trim().is_empty() {
         let embed = panel_embed(&emoji.stored, role);
@@ -179,6 +181,7 @@ pub async fn add_reaction_role(
         MessageId::new(message.get()),
         RoleId::new(role),
         &emoji.stored,
+        by,
     )
     .await?;
 
@@ -187,8 +190,6 @@ pub async fn add_reaction_role(
     Ok(())
 }
 
-/// Removes a mapping and, if it was this guild's, clears the emoji's
-/// reactions from the message. A mapping that is not found is not an error.
 pub async fn remove_reaction_role(
     cx: &Cx,
     form: &RemoveReactionRoleForm,
@@ -205,17 +206,18 @@ pub async fn remove_reaction_role(
     let channel = usable_id("channel", channel)?;
     let message = usable_id("message id", message)?;
 
-    let deleted = ReactionRole::delete(
+    let removed = ReactionRole::delete(
         pool,
         guild_ref(guild_id)?,
         GenericChannelId::new(channel.get()),
         MessageId::new(message.get()),
         &parsed.stored,
+        editor(cx).await?,
     )
     .await?;
 
     // The channel may be another guild's and its reactions are not ours to clear.
-    if deleted.rows_affected() == 0 {
+    if !removed {
         return Ok(());
     }
 

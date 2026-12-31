@@ -3,7 +3,7 @@ use deadlock::db::{squad_channel, summary_channel};
 use topcoat::context::Cx;
 use zayden_app::delivery::DeliveryKind;
 
-use super::access::admin_app;
+use super::access::{admin_app, editor};
 use super::announce::{
     PingRoleForm,
     new_ping_role,
@@ -39,7 +39,7 @@ pub async fn save_deadlock_settings(
     let channel_id = form.channel_id.trim();
 
     if channel_id.is_empty() {
-        PatchAnnounceRow::delete(&app.db, guild_id)
+        PatchAnnounceRow::delete(&app.db, guild_id, editor(cx).await?)
             .await
             .map(|_removed| ())
             .map_err(server_err)?;
@@ -63,6 +63,7 @@ pub async fn save_deadlock_settings(
         channel_id,
         message,
         parse_flag(&form.include_news),
+        editor(cx).await?,
     )
     .await
     .map_err(server_err)?;
@@ -80,7 +81,7 @@ pub async fn save_deadlock_summaries(
     let channel_id = form.summary_channel_id.trim();
 
     if channel_id.is_empty() {
-        summary_channel::delete(&app.db, guild_id)
+        summary_channel::delete(&app.db, guild_id, editor(cx).await?)
             .await
             .map(|_removed| ())
             .map_err(server_err)?;
@@ -98,7 +99,8 @@ pub async fn save_deadlock_summaries(
             .await?;
     ensure_bot_can_post(cx, guild_id, channel_id, poster).await?;
 
-    summary_channel::upsert(&app.db, guild_id, channel_id)
+    let by = editor(cx).await?;
+    summary_channel::upsert(&app.db, guild_id, channel_id, by)
         .await
         .map_err(server_err)?;
 
@@ -116,7 +118,7 @@ pub async fn save_deadlock_squad(
     let channel_id = form.squad_channel_id.trim();
 
     if channel_id.is_empty() {
-        squad_channel::delete(&app.db, guild_id)
+        squad_channel::delete(&app.db, guild_id, editor(cx).await?)
             .await
             .map(|_removed| ())
             .map_err(server_err)?;
@@ -133,7 +135,8 @@ pub async fn save_deadlock_squad(
         delivery::poster(cx, guild_id, DeliveryKind::DeadlockSquad, choice).await?;
     ensure_bot_can_post(cx, guild_id, channel_id, poster).await?;
 
-    squad_channel::upsert(&app.db, guild_id, channel_id)
+    let by = editor(cx).await?;
+    squad_channel::upsert(&app.db, guild_id, channel_id, by)
         .await
         .map_err(server_err)?;
 
@@ -155,10 +158,11 @@ pub async fn add_deadlock_ping_role(
     let role =
         new_ping_role(cx, guild_id, &announce.ping_role_ids, &form.role_id).await?;
 
-    let added =
-        PatchAnnounceRow::add_ping_role(&app.db, guild_id, role, ping_role_limit())
-            .await
-            .map_err(server_err)?;
+    let limit = ping_role_limit();
+    let by = editor(cx).await?;
+    let added = PatchAnnounceRow::add_ping_role(&app.db, guild_id, role, limit, by)
+        .await
+        .map_err(server_err)?;
     if added {
         return Ok(());
     }
@@ -179,7 +183,8 @@ pub async fn remove_deadlock_ping_role(
 
     let role = parse_role(&form.role_id)?.cast_signed();
 
-    let removed = PatchAnnounceRow::remove_ping_role(&app.db, guild_id, role)
+    let by = editor(cx).await?;
+    let removed = PatchAnnounceRow::remove_ping_role(&app.db, guild_id, role, by)
         .await
         .map_err(server_err)?;
 

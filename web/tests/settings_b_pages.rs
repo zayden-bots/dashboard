@@ -33,7 +33,9 @@ use web::auth::SessionUser;
 use web::components::brand::LOGO;
 use web::document::{PENDING_SUBMIT, STYLESHEET};
 use web::state::{DiscordState, SessionIdentity, SessionUsersCache, WebState};
+use zayden_app::applications::Slot;
 use zayden_app::config::BotConfig;
+use zayden_app::mod_log::Editor;
 use zayden_app::state::AppState as ZaydenAppState;
 
 mod canonical;
@@ -43,6 +45,7 @@ use canonical::canonical;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
+const BY: Editor = Editor { user: 5, slot: Slot::Zayden };
 const MEMBER: &str = "session=member-token";
 const FORM: &str = "application/x-www-form-urlencoded";
 const TEXTAREA: &str = "field-sizing-content min-h-16 max-md:min-h-20 w-full rounded-lg border border-input bg-popover px-3 py-2 text-sm transition-colors outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-invalid:border-destructive aria-invalid:focus-visible:ring-destructive focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50";
@@ -699,9 +702,15 @@ async fn provider_pages_follow_the_connection(
         "{html}"
     );
 
-    youtube::YoutubeConnection::connect(db, 7, &connect_youtube_json(), 41, "s")
-        .await
-        .unwrap();
+    youtube::YoutubeConnection::connect(
+        db,
+        7,
+        &connect_youtube_json(),
+        "s",
+        Editor { user: 41, slot: Slot::Zayden },
+    )
+    .await
+    .unwrap();
     let html = app.page("/guild/7/youtube?youtube=connected").await.unwrap();
     let main = main_content(&html);
     assert!(
@@ -809,9 +818,9 @@ async fn provider_pages_follow_the_connection(
         7,
         "camp-1",
         None,
-        41,
         &tokens,
         Some(("hook", "secret")),
+        Editor { user: 41, slot: Slot::Zayden },
     )
     .await
     .unwrap();
@@ -913,9 +922,15 @@ async fn announcements_keep_a_message_and_ping_roles(
     let db = &app.app.db;
     let page = "/guild/7/youtube";
 
-    youtube::YoutubeConnection::connect(db, 7, &connect_youtube_json(), 41, "s")
-        .await
-        .unwrap();
+    youtube::YoutubeConnection::connect(
+        db,
+        7,
+        &connect_youtube_json(),
+        "s",
+        Editor { user: 41, slot: Slot::Zayden },
+    )
+    .await
+    .unwrap();
 
     let html = app.page(page).await.unwrap();
     let main = main_content(&html);
@@ -1027,13 +1042,15 @@ async fn announcements_keep_a_message_and_ping_roles(
 
     for role in 300..309 {
         assert!(
-            youtube::YoutubeAnnounceRow::add_ping_role(db, 7, role, 10)
+            youtube::YoutubeAnnounceRow::add_ping_role(db, 7, role, 10, BY)
                 .await
                 .unwrap()
         );
     }
     assert!(
-        !youtube::YoutubeAnnounceRow::add_ping_role(db, 7, 309, 10).await.unwrap(),
+        !youtube::YoutubeAnnounceRow::add_ping_role(db, 7, 309, 10, BY)
+            .await
+            .unwrap(),
         "the append itself refuses an eleventh role"
     );
     let row = youtube::YoutubeAnnounceRow::select(db, 7).await.unwrap().unwrap();

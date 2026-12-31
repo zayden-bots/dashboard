@@ -17,10 +17,11 @@ use std::thread;
 use std::time::Duration;
 
 use ::levels::XpSource;
-use contracts::BoardProvider;
 use contracts::eligibility::RewardRules;
+use contracts::{BoardProvider, StatSource};
 use counting::CountingBoards;
 use counting::state::CountingState;
+use counting::stats::CountingStats;
 use http_body_util::BodyExt;
 use secrecy::SecretString;
 use sqlx::PgPool;
@@ -67,6 +68,7 @@ use zayden_app::applications::{ApplicationStore, NewApplication, Slot};
 use zayden_app::config::BotConfig;
 use zayden_app::entitlement::{EntitlementScope, Tier};
 use zayden_app::guilds::GuildPresence;
+use zayden_app::mod_log::Editor;
 use zayden_app::state::AppState as ZaydenAppState;
 use zayden_app::stats::{self, Bump, StatDef};
 use zayden_app::tasks::ScheduledTasks;
@@ -78,6 +80,7 @@ use canonical::canonical;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
+const BY: Editor = Editor { user: 5, slot: Slot::Zayden };
 const INPUT: &str = "h-9 max-md:h-11 w-full min-w-0 rounded-lg border border-input bg-popover px-3 text-sm transition-colors outline-none placeholder:text-muted-foreground file:mr-3 file:h-full file:border-0 file:bg-transparent file:text-sm file:font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-invalid:border-destructive aria-invalid:focus-visible:ring-destructive focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50";
 const SELECT: &str = "h-9 max-md:h-11 w-full appearance-none items-center rounded-lg border border-input bg-popover pr-8 pl-3 text-left text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-invalid:border-destructive aria-invalid:focus-visible:ring-destructive focus-visible:ring-offset-background disabled:pointer-events-none [&amp;::picker(select)]:[appearance:base-select] [&amp;::picker(select)]:mt-1 [&amp;::picker(select)]:rounded-lg [&amp;::picker(select)]:border [&amp;::picker(select)]:border-border [&amp;::picker(select)]:bg-popover [&amp;::picker(select)]:p-1 [&amp;::picker(select)]:text-popover-foreground [&amp;::picker(select)]:shadow-sm [&amp;::picker-icon]:hidden [&amp;_optgroup>legend]:px-2 [&amp;_optgroup>legend]:py-1.5 [&amp;_optgroup>legend]:text-xs [&amp;_optgroup>legend]:font-medium [&amp;_optgroup>legend]:text-muted-foreground [&amp;_optgroup>legend]:cursor-default [&amp;_optgroup>legend]:select-none [&amp;_option]:flex [&amp;_option]:items-center [&amp;_option]:gap-2 [&amp;_option]:rounded-md [&amp;_option]:px-2 [&amp;_option]:py-1.5 [&amp;_option]:text-sm [&amp;_option]:outline-none [&amp;_option:hover]:bg-foreground/5 [&amp;_option:focus]:bg-foreground/5 [&amp;_option:checked]:font-medium [&amp;_option::checkmark]:order-1 [&amp;_option::checkmark]:ml-auto [&amp;_option::checkmark]:size-4 [&amp;_option::checkmark]:shrink-0 [&amp;_option::checkmark]:content-[''] [&amp;_option::checkmark]:bg-muted-foreground [&amp;_option::checkmark]:[mask-size:100%_100%] [&amp;_option::checkmark]:[mask-image:var(--select-checkmark)]";
 const SELECT_OPEN: &str = r#"<span class="relative block has-[:disabled]:opacity-50 [&amp;>select]:[appearance:base-select] [&amp;:has(select:open)>svg]:rotate-180" style=""#;
@@ -1190,7 +1193,8 @@ async fn seed_boards(app: &Harness) -> TestResult {
     )])
     .await?;
 
-    counting::settings::add_channel(&app.pool, Slot::Zayden, 7, 21, false).await?;
+    counting::settings::add_channel(&app.pool, Slot::Zayden, 7, 21, false, BY)
+        .await?;
     counting::settings::update_rules(
         &app.pool,
         7,
@@ -1199,6 +1203,7 @@ async fn seed_boards(app: &Harness) -> TestResult {
             global_listed: Some(true),
             ..counting::settings::RulesPatch::default()
         },
+        BY,
     )
     .await?;
     seed_counts(&app.pool, (7, 21), 1000, 2500, 40).await?;
@@ -3298,7 +3303,7 @@ async fn the_arcade_page_removes_unlisted_pie_channels_and_enforces_the_cap(
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
 
-    arcade::settings::add_pie_channel(&pool, 7, 999).await.unwrap();
+    arcade::settings::add_pie_channel(&pool, 7, 999, BY).await.unwrap();
     let removed = app
         .post_admin("/guild/7/arcade/remove-pie", &[
             ("guild", "7"),
@@ -3321,7 +3326,7 @@ async fn the_arcade_page_removes_unlisted_pie_channels_and_enforces_the_cap(
     assert_eq!(again.status, StatusCode::UNPROCESSABLE_ENTITY);
 
     for id in 1001..=1010 {
-        arcade::settings::add_pie_channel(&pool, 7, id).await.unwrap();
+        arcade::settings::add_pie_channel(&pool, 7, id, BY).await.unwrap();
     }
     let full = app
         .post_admin("/guild/7/arcade/add-pie", &[
@@ -3351,7 +3356,7 @@ async fn the_counting_page_adds_and_removes_channels_and_enforces_the_free_cap(
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
 
-    counting::settings::add_channel(&pool, Slot::Zayden, 7, 999, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 999, false, BY)
         .await
         .unwrap();
     let full = app
@@ -3454,7 +3459,7 @@ async fn the_counting_page_saves_channel_rules_and_refuses_out_of_range_values(
     app.mock_free_guild(7);
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false, BY)
         .await
         .unwrap();
 
@@ -3511,7 +3516,7 @@ async fn the_counting_page_changes_mode_and_sets_the_count(
     app.mock_free_guild(7);
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false, BY)
         .await
         .unwrap();
 
@@ -3609,7 +3614,7 @@ async fn the_counting_page_switches_to_tenths(
     app.mock_free_guild(7);
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false, BY)
         .await
         .unwrap();
 
@@ -3634,7 +3639,7 @@ async fn the_counting_page_adds_and_removes_filters(
     app.mock_free_guild(7);
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false, BY)
         .await
         .unwrap();
 
@@ -3722,7 +3727,7 @@ async fn the_counting_page_sets_saves_cap_and_bypass_and_fail_roles(
     app.mock_free_guild(7);
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false, BY)
         .await
         .unwrap();
 
@@ -3837,7 +3842,7 @@ async fn the_counting_page_refuses_unsafe_fail_roles_and_foreign_channels(
         ]),
     );
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false, BY)
         .await
         .unwrap();
 
@@ -3865,7 +3870,7 @@ async fn the_counting_page_refuses_unsafe_fail_roles_and_foreign_channels(
         assert_eq!(config.fail_role_id, None, "{role}");
     }
 
-    counting::settings::add_channel(&pool, Slot::Zayden, 8, 22, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 8, 22, false, BY)
         .await
         .unwrap();
     let before = counting::settings::list(&pool, 8).await.unwrap();
@@ -3914,8 +3919,12 @@ async fn the_counting_page_shows_a_failure_only_on_its_channel(
     app.mock_free_guild(7);
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, true).await.unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 7, 20, true).await.unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, true, BY)
+        .await
+        .unwrap();
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 20, true, BY)
+        .await
+        .unwrap();
 
     let failed = app
         .post_admin("/guild/7/counting/save-rules", &rules_fields("11", "30"))
@@ -3949,7 +3958,7 @@ async fn the_counting_page_refuses_webhooks_without_pro(
     app.mock_free_guild(7);
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false, BY)
         .await
         .unwrap();
 
@@ -3987,7 +3996,7 @@ async fn the_counting_page_lists_channel_settings_and_math_help(
     app.mock_free_guild(7);
     app.guild_directory(7);
     app.seat_zayden(7).await.unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false, BY)
         .await
         .unwrap();
 
@@ -4008,7 +4017,7 @@ async fn the_counting_page_lists_channel_settings_and_math_help(
         assert!(html.contains(text), "{text}: {html}");
     }
 
-    counting::store::set_count(&pool, 7, 21, Some(5)).await.unwrap();
+    counting::store::set_count(&pool, 7, 21, Some(5), BY).await.unwrap();
     let charted = app.page("/guild/7/counting").await.unwrap();
     for text in [
         r#"viewBox="0 0 600 176""#,
@@ -4122,13 +4131,13 @@ async fn counting_automations_are_added_limited_and_validated(
     let app = harness(pool.clone(), |base| base).await.unwrap();
     app.counting_guild(7, false).await.unwrap();
     app.counting_guild(12, true).await.unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false, BY)
         .await
         .unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 12, 21 + 100, true)
+    counting::settings::add_channel(&pool, Slot::Zayden, 12, 21 + 100, true, BY)
         .await
         .unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 8, 55, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 8, 55, false, BY)
         .await
         .unwrap();
     app.mock_hierarchy(12, &["31"], &["31"]);
@@ -4230,10 +4239,10 @@ async fn removing_an_automation_of_another_guild_deletes_nothing(
     let pool = test_pool(options, connect).await.unwrap();
     let app = harness(pool.clone(), |base| base).await.unwrap();
     app.counting_guild(7, false).await.unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false, BY)
         .await
         .unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 8, 55, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 8, 55, false, BY)
         .await
         .unwrap();
     let rule = counting::automation_store::add_rule(
@@ -4243,6 +4252,7 @@ async fn removing_an_automation_of_another_guild_deletes_nothing(
         &counting::automation::Trigger::At(5),
         &counting::automation::Action::Pin,
         3,
+        BY,
     )
     .await
     .unwrap()
@@ -4281,10 +4291,10 @@ async fn liveboards_need_pro_and_a_channel_of_this_guild(
     let app = harness(pool.clone(), |base| base).await.unwrap();
     app.counting_guild(7, false).await.unwrap();
     app.counting_guild(12, true).await.unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false, BY)
         .await
         .unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 12, 121, true)
+    counting::settings::add_channel(&pool, Slot::Zayden, 12, 121, true, BY)
         .await
         .unwrap();
 
@@ -4329,7 +4339,7 @@ async fn role_settings_respect_the_invoker_and_bot_hierarchy(
     let pool = test_pool(options, connect).await.unwrap();
     let app = harness(pool.clone(), |base| base).await.unwrap();
     app.counting_guild(12, false).await.unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 12, 121, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 12, 121, false, BY)
         .await
         .unwrap();
     let form = [
@@ -4417,10 +4427,10 @@ async fn the_counting_goal_must_be_ahead_and_can_be_cleared(
     let pool = test_pool(options, connect).await.unwrap();
     let app = harness(pool.clone(), |base| base).await.unwrap();
     app.counting_guild(7, false).await.unwrap();
-    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false)
+    counting::settings::add_channel(&pool, Slot::Zayden, 7, 21, false, BY)
         .await
         .unwrap();
-    counting::store::set_count(&pool, 7, 21, Some(10)).await.unwrap();
+    counting::store::set_count(&pool, 7, 21, Some(10), BY).await.unwrap();
     let goal = |value: &'static str| {
         [("guild", "7"), ("channel_id", "21"), ("goal", value)]
     };
@@ -5011,9 +5021,8 @@ async fn the_rewards_page_needs_manage_roles_pro_and_channels_of_the_server(
             places: 1,
             role_id: role,
             announce_channel_id: Some(22),
-            created_by: 41,
         };
-        let added = leaderboard::podium::add(&mut conn, 7, Slot::Zayden, &rule)
+        let added = leaderboard::podium::add(&mut conn, 7, Slot::Zayden, &rule, BY)
             .await
             .unwrap();
         assert!(matches!(added, leaderboard::podium::Added::Saved(_)));
@@ -5104,15 +5113,19 @@ async fn the_rewards_page_stops_at_the_twenty_sixth_rule(
     let pool = test_pool(options, connect).await.unwrap();
     let app = rewards_harness(pool.clone()).await.unwrap();
     let mut conn = pool.acquire().await.unwrap();
+    let counts = CountingStats
+        .stats()
+        .iter()
+        .find(|stat| stat.key == "counting.counts")
+        .unwrap();
     for threshold in 1..=25 {
         let rule = milestones::rules::NewRule {
-            stat: "counting.counts",
+            stat: counts,
             threshold,
             role_id: 30,
             sticky: true,
-            created_by: 41,
         };
-        let added = milestones::rules::add(&mut conn, 12, Slot::Zayden, &rule)
+        let added = milestones::rules::add(&mut conn, 12, Slot::Zayden, &rule, BY)
             .await
             .unwrap();
         assert!(matches!(added, milestones::rules::Added::Saved(_)));
@@ -5507,7 +5520,7 @@ async fn the_rewards_page_states_the_servers_own_account_age(
         (0, ""),
     ] {
         RewardRules { min_account_days: days, min_member_days: 0 }
-            .save(&pool, 12)
+            .save(&mut pool.acquire().await.unwrap(), 12, BY)
             .await
             .unwrap();
         let page = app.page(REWARDS).await.unwrap();

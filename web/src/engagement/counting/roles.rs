@@ -8,6 +8,7 @@ use crate::engagement::form::form_args;
 use crate::engagement::games::{parse_channel, zayden_guild};
 use crate::engagement::parse::parse_snowflake;
 use crate::engagement::roles as shared;
+use crate::guild::editor;
 use crate::guild::seat::ZAYDEN_ONLY;
 
 form_args! {
@@ -72,6 +73,7 @@ pub async fn save_counting_unique_roles(
         .filter(|config| config.guild_id == guild_id)
         .ok_or(EngagementError::ChannelNotListed)?;
 
+    let by = editor(cx).await?;
     for (kind, role) in wanted {
         let current = match kind {
             UniqueRoleKind::LastCounter => stored.last_counter_role_id,
@@ -84,7 +86,7 @@ pub async fn save_counting_unique_roles(
         if let Some(role) = role {
             check_role(cx, &form.guild, guild_id, role.cast_unsigned()).await?;
         }
-        settings::set_unique_role(pool, guild_id, channel, kind, role)
+        settings::set_unique_role(pool, guild_id, channel, kind, role, by)
             .await
             .map_err(counting_error)?;
     }
@@ -145,7 +147,7 @@ pub async fn save_counting_timeout_role(
         },
     };
 
-    settings::set_timeout_role(pool, guild_id, channel, role)
+    settings::set_timeout_role(pool, guild_id, channel, role, editor(cx).await?)
         .await
         .map_err(counting_error)?;
 

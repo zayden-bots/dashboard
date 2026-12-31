@@ -32,10 +32,12 @@ use zayden_app::applications::{
 };
 use zayden_app::config::BotConfig;
 use zayden_app::guilds::GuildPresence;
+use zayden_app::mod_log::Editor;
 use zayden_app::state::AppState as ZaydenAppState;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
+const BY: Editor = Editor { user: 5, slot: Slot::Zayden };
 const MEMBER: &str = "session=member-token";
 const FORM: &str = "application/x-www-form-urlencoded";
 const TEST_POOL_CONNECTIONS: u32 = 2;
@@ -640,9 +642,13 @@ async fn the_party_page_for_maria_reads_the_maria_slot(
 ) {
     let pool = test_pool(options, connect).await.unwrap();
     both_bots(&pool).await.unwrap();
-    party::settings::set_disabled_kinds(&pool, 7, Slot::Maria, &[
-        party::PromptKind::Dare,
-    ])
+    party::settings::set_disabled_kinds(
+        &pool,
+        7,
+        Slot::Maria,
+        &[party::PromptKind::Dare],
+        BY,
+    )
     .await
     .unwrap();
     let app = harness(&pool, Some(3)).await.unwrap();

@@ -176,24 +176,6 @@ pub(in crate::app::guild::guild_id::engagement) fn action_names() -> Vec<&'stati
     PartyAction::ALL.iter().map(|action| action.name()).collect()
 }
 
-const fn kind_label(kind: PromptKind) -> &'static str {
-    match kind {
-        PromptKind::Truth => "Truth",
-        PromptKind::Dare => "Dare",
-        PromptKind::Nhie => "Never have I ever",
-        PromptKind::Wyr => "Would you rather",
-        PromptKind::MostLikely => "Most likely to",
-        PromptKind::Spin => "Spin the bottle",
-        PromptKind::Trivia => "Trivia",
-        PromptKind::Qotd => "Question of the day",
-        PromptKind::EightBall => "Magic 8-ball",
-        PromptKind::Joke => "Jokes",
-        PromptKind::Boredom => "Boredom ideas",
-        PromptKind::Fortune => "Fortunes",
-        PromptKind::ShipLine => "Ship lines",
-    }
-}
-
 fn parsed_view(pairs: &[(String, String)], with_edit: bool) -> Option<PartyView> {
     let field = |name: &str| {
         pairs.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())

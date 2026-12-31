@@ -2,6 +2,7 @@ use topcoat::context::Cx;
 use zayden_app::applications::{ApplicationStore, Slot};
 use zayden_app::delivery::{DeliveryKind, DeliveryStore};
 
+use super::access::editor;
 use super::error::{GuildError, server_err};
 use super::seat;
 use crate::auth::app_state;
@@ -118,7 +119,8 @@ pub async fn apply_delivery(
         },
     };
 
-    DeliveryStore::bind_application(pool, kind, guild_id, application_id)
+    let by = editor(cx).await?;
+    DeliveryStore::bind_application(pool, kind, guild_id, application_id, by)
         .await
         .map(|_changed| ())
         .map_err(server_err)

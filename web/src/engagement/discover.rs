@@ -13,6 +13,7 @@ use super::games::{
     zayden_present,
 };
 use crate::auth::{ChannelInfo, admin_guild_id, db_pool, list_guild_channels};
+use crate::guild::editor;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiscoverPage {
@@ -76,7 +77,8 @@ pub async fn save_chess(cx: &Cx, form: &ChessForm) -> Result<(), EngagementError
     let hour = parse_hour(&form.hour)?;
     require_game_channel(cx, &form.guild, channel).await?;
 
-    settings::set_chess(pool, guild_id, channel, Some(hour))
+    let by = editor(cx).await?;
+    settings::set_chess(pool, guild_id, channel, Some(hour), by)
         .await
         .map_err(discover_error)
 }
@@ -85,7 +87,8 @@ pub async fn chess_off(cx: &Cx, form: &GuildForm) -> Result<(), EngagementError>
     let guild_id = zayden_guild(cx, &form.guild).await?;
     let pool = db_pool(cx)?;
 
-    settings::clear_chess(pool, guild_id).await.map_err(discover_error)
+    let by = editor(cx).await?;
+    settings::clear_chess(pool, guild_id, by).await.map_err(discover_error)
 }
 
 pub async fn save_freegames(
@@ -98,7 +101,10 @@ pub async fn save_freegames(
     let channel = parse_channel(&form.channel_id)?;
     require_game_channel(cx, &form.guild, channel).await?;
 
-    settings::set_freegames(pool, guild_id, channel).await.map_err(discover_error)
+    let by = editor(cx).await?;
+    settings::set_freegames(pool, guild_id, channel, by)
+        .await
+        .map_err(discover_error)
 }
 
 pub async fn freegames_off(
@@ -108,5 +114,6 @@ pub async fn freegames_off(
     let guild_id = zayden_guild(cx, &form.guild).await?;
     let pool = db_pool(cx)?;
 
-    settings::clear_freegames(pool, guild_id).await.map_err(discover_error)
+    let by = editor(cx).await?;
+    settings::clear_freegames(pool, guild_id, by).await.map_err(discover_error)
 }
