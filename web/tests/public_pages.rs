@@ -858,7 +858,7 @@ async fn privacy_markup_counts() {
     assert_eq!(3, count(main, "<strong>kilooscarsix@gmail.com</strong>"));
     assert_eq!(2, count(main, "<code>"));
     assert_eq!(13, count(main, "<ul>"));
-    assert_eq!(93, count(main, "<li>"));
+    assert_eq!(94, count(main, "<li>"));
     assert_eq!(2, count(main, "class=\"legal-callout\""));
     assert_eq!(1, count(main, "class=\"legal-lead\""));
     assert!(!main.contains("mailto:"));
@@ -1053,6 +1053,35 @@ async fn privacy_states_the_guild_retention_window() {
     let window = format!("kept for {} days", zayden_app::guilds::RETENTION_DAYS);
 
     assert!(strip_tags(&html).contains(&window), "missing {window}");
+}
+
+#[tokio::test]
+async fn privacy_states_how_long_logged_messages_are_kept() {
+    use zayden_app::entitlement::Tier;
+    use zayden_app::logged_messages::{LEFT_OUT_FOR, window};
+
+    let html = page_html("/privacy").await.unwrap();
+    let text = strip_tags(&html);
+    let free = window(Tier::Free).as_hours();
+    let pro = window(Tier::Pro).as_hours() / 24;
+    let ultra = window(Tier::Ultra).as_hours() / 24;
+    let left_out = LEFT_OUT_FOR.as_hours() / 24;
+
+    for required in [
+        "with two exceptions".to_owned(),
+        format!(
+            "We keep it for {free} hours after it was sent or edited, or for {pro} days in servers with Pro and {ultra} days in servers with Ultra."
+        ),
+        format!("we keep only the ID of the message, for {left_out} days."),
+        "One with the text of a message waits only in memory.".to_owned(),
+        format!(
+            "deleted within an hour of reaching {free} hours, or {pro} or {ultra} days in servers with Pro or Ultra."
+        ),
+        "The text of messages kept for a server's log is encrypted in the database."
+            .to_owned(),
+    ] {
+        assert!(text.contains(&required), "missing {required}");
+    }
 }
 
 /// Seeded so the account menu never asks Discord for the signed-in user.

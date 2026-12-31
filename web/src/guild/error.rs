@@ -54,6 +54,14 @@ pub enum GuildError {
     TooManyPersistentRoles(usize),
     #[error("that role can't make channels persistent")]
     RoleNotPersistent,
+    #[error("pick one, or enter a valid ID")]
+    InvalidIgnoredId,
+    #[error("that is already left out")]
+    AlreadyIgnored,
+    #[error("at most {0} of each kind can be left out")]
+    TooManyIgnored(usize),
+    #[error("that isn't left out")]
+    NotIgnored,
     #[error("the message can be at most {0} characters")]
     MessageTooLong(usize),
     #[error("invalid user id")]

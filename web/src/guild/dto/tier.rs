@@ -52,6 +52,15 @@ impl Tier {
     }
 
     #[must_use]
+    pub const fn message_log_window(self) -> &'static str {
+        match self {
+            Self::Free => "24 hours",
+            Self::Pro => "7 days",
+            Self::Ultra => "30 days",
+        }
+    }
+
+    #[must_use]
     pub const fn css_suffix(self) -> &'static str {
         match self {
             Self::Free => "free",

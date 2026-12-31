@@ -106,6 +106,10 @@ fn field_of(error: &GuildError) -> Option<String> {
         | GuildError::DuplicatePersistentRole
         | GuildError::TooManyPersistentRoles(_)
         | GuildError::RoleNotPersistent => "role_id",
+        GuildError::InvalidIgnoredId
+        | GuildError::AlreadyIgnored
+        | GuildError::TooManyIgnored(_)
+        | GuildError::NotIgnored => "id",
         GuildError::MessageTooLong(_) => "message",
         GuildError::InvalidUserId => "user_id",
         GuildError::InvalidLink(_)

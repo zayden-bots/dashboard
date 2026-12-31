@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use topcoat::context::Cx;
+use zayden_app::config::LoggingSettingsRow;
 use zayden_app::mod_log::{Channels, Choice, Source};
 use zayden_app::state::AppState as ZaydenAppState;
 use zayden_core::mod_log::{set_channels, test};
@@ -35,8 +36,81 @@ form_args! {
         marketplace_reports,
         server,
         members,
+        joins,
+        voice,
+        messages,
         skip_bots,
+        young_account_days,
     }
+}
+
+form_args! {
+    IgnoredForm { guild, kind, id }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ignored {
+    Channel,
+    Role,
+    Member,
+}
+
+impl Ignored {
+    pub const EACH: [Self; 3] = [Self::Channel, Self::Role, Self::Member];
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Channel => "channel",
+            Self::Role => "role",
+            Self::Member => "member",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, GuildError> {
+        Self::EACH
+            .into_iter()
+            .find(|kind| kind.as_str() == raw)
+            .ok_or(GuildError::InvalidField("kind"))
+    }
+
+    fn ids(self, row: &LoggingSettingsRow) -> &[i64] {
+        match self {
+            Self::Channel => &row.ignored_channel_ids,
+            Self::Role => &row.ignored_role_ids,
+            Self::Member => &row.ignored_user_ids,
+        }
+    }
+
+    const fn ids_mut(self, row: &mut LoggingSettingsRow) -> &mut Vec<i64> {
+        match self {
+            Self::Channel => &mut row.ignored_channel_ids,
+            Self::Role => &mut row.ignored_role_ids,
+            Self::Member => &mut row.ignored_user_ids,
+        }
+    }
+}
+
+pub(super) fn ignored_ids(
+    row: &LoggingSettingsRow,
+) -> impl Iterator<Item = (Ignored, i64)> {
+    Ignored::EACH
+        .into_iter()
+        .flat_map(|kind| kind.ids(row).iter().map(move |&id| (kind, id)))
+}
+
+fn parse_ignored_id(raw: &str) -> Result<i64, GuildError> {
+    raw.trim().parse().ok().filter(|id| *id > 0).ok_or(GuildError::InvalidIgnoredId)
+}
+
+pub fn parse_young_days(raw: &str) -> Result<i32, GuildError> {
+    raw.trim()
+        .parse()
+        .ok()
+        .filter(|days| {
+            (0..=LoggingSettingsRow::MAX_YOUNG_ACCOUNT_DAYS).contains(days)
+        })
+        .ok_or(GuildError::InvalidField("young_account_days"))
 }
 
 pub fn parse_choice(
@@ -180,13 +254,89 @@ pub async fn save_logs_settings(
         ),
         ("server", Source::Server, parse_choice("server", &form.server, true)?),
         ("members", Source::Members, parse_choice("members", &form.members, true)?),
+        ("joins", Source::Joins, parse_choice("joins", &form.joins, false)?),
+        ("voice", Source::Voice, parse_choice("voice", &form.voice, false)?),
+        (
+            "messages",
+            Source::Messages,
+            parse_choice("messages", &form.messages, false)?,
+        ),
     ];
     let skip_bots = parse_flag(&form.skip_bots);
+    let young_account_days = parse_young_days(&form.young_account_days)?;
 
     save_log_choices(cx, app, guild_id, &picks).await?;
     app.settings
         .logging
-        .update(guild_id, editor(cx).await?, |row| row.skip_bots = skip_bots)
+        .update(guild_id, editor(cx).await?, |row| {
+            row.skip_bots = skip_bots;
+            row.young_account_days = young_account_days;
+        })
+        .await
+        .map(|_| ())
+        .map_err(server_err)
+}
+
+pub async fn ignore(cx: &Cx, form: &IgnoredForm) -> Result<(), GuildError> {
+    let (guild_id, app) = admin_app(cx, &form.guild).await?;
+
+    let kind = Ignored::parse(&form.kind)?;
+    let id = parse_ignored_id(&form.id)?;
+    // Discord leaves @everyone, whose id is the guild's, out of a member's roles.
+    if kind == Ignored::Role && id == guild_id {
+        return Err(GuildError::InvalidIgnoredId);
+    }
+
+    let stored = app.settings.logging.get(guild_id).await.map_err(server_err)?;
+    if kind.ids(&stored).contains(&id) {
+        return Err(GuildError::AlreadyIgnored);
+    }
+
+    // Members who have left can still be left out, so they aren't checked.
+    let owned = match kind {
+        Ignored::Channel => GuildIds::default().channel(Some(id)),
+        Ignored::Role => GuildIds::default().role(Some(id)),
+        Ignored::Member => GuildIds::default(),
+    };
+    owned.ensure_in(cx, guild_id).await?;
+
+    let mut full = false;
+    app.settings
+        .logging
+        .update(guild_id, editor(cx).await?, |row| {
+            let ids = kind.ids_mut(row);
+            if ids.contains(&id) {
+                return;
+            }
+            full = ids.len() >= LoggingSettingsRow::MAX_IGNORED;
+            if !full {
+                ids.push(id);
+            }
+        })
+        .await
+        .map_err(server_err)?;
+    if full {
+        return Err(GuildError::TooManyIgnored(LoggingSettingsRow::MAX_IGNORED));
+    }
+    Ok(())
+}
+
+pub async fn stop_ignoring(cx: &Cx, form: &IgnoredForm) -> Result<(), GuildError> {
+    let (guild_id, app) = admin_app(cx, &form.guild).await?;
+
+    let kind = Ignored::parse(&form.kind)?;
+    let id = parse_ignored_id(&form.id)?;
+
+    let stored = app.settings.logging.get(guild_id).await.map_err(server_err)?;
+    if !kind.ids(&stored).contains(&id) {
+        return Err(GuildError::NotIgnored);
+    }
+
+    app.settings
+        .logging
+        .update(guild_id, editor(cx).await?, |row| {
+            kind.ids_mut(row).retain(|left_out| *left_out != id);
+        })
         .await
         .map(|_| ())
         .map_err(server_err)

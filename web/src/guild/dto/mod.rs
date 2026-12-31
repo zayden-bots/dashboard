@@ -14,6 +14,7 @@ pub use guild::{
     GuildInfo,
     HelperLinkInfo,
     HoneypotSection,
+    IgnoredRow,
     LfgSection,
     LogsSection,
     MarketplaceSection,

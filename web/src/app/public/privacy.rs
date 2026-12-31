@@ -146,8 +146,10 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
             <h2>"Data stored by each feature"</h2>
             <p>
                 "Zayden only stores data for the features a server uses. Zayden does "
-                "not keep a copy of ordinary chat messages. The one exception is what "
-                "members write in a marketplace forum, as described under Marketplace."
+                "not keep a copy of ordinary chat messages, with two exceptions: what "
+                "members write in a marketplace forum, as described under Marketplace, "
+                "and recent messages in servers that log deleted and edited messages, "
+                "as described under Logs."
             </p>
             <ul>
                 <li>
@@ -285,12 +287,33 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
                     "members in Discord, such as a new channel, a role, a kick or a ban: "
                     "the ID of who did it, the ID or the name of what was changed, the "
                     "old and the new value, and the reason. "
+                    "If the server picks a channel for it: for each member who joins or "
+                    "leaves, their ID and username, and for a join also when their "
+                    "account was made; and each time someone joins, leaves or switches a "
+                    "voice channel, their ID, their username and the channels. "
+                    "If the server picks a channel for deleted and edited messages, we "
+                    "keep each new message in the server for a while: its text, the "
+                    "names of its files but not the files, and the ID and username of "
+                    "who wrote it. We keep it for 24 hours after it was sent or edited, "
+                    "or for 7 days in servers with Pro and 30 days in servers with "
+                    "Ultra. The text, the names of the files and the username are "
+                    "stored encrypted. When the message is deleted, so is our copy, "
+                    "unless Zayden missed that, for example while it was offline, or "
+                    "the whole channel was deleted. Then it goes when its time is up. "
+                    "When a message is deleted or edited, "
+                    "Zayden posts in the log channel who wrote it, where and when, and "
+                    "the old and the new text. For messages that the server leaves out, "
+                    "such as those of some roles or of bots, we keep only the ID of the "
+                    "message, for 30 days. In channels it leaves out, we keep nothing. "
+                    "What we kept before the server left something out goes with its "
+                    "message or when its time is up. "
                     "When someone changes one of these channels or sends a test "
                     "entry, their ID is posted too. We store which channels were "
-                    "picked. An entry waits in memory or in our database until it is "
-                    "posted, or for about two days at most if it can't be. After that "
-                    "only the server has it, and decides who can read it and how long it "
-                    "stays."
+                    "picked, and which channels, roles and members (by ID) are left "
+                    "out. An entry waits in memory or in our database until it is "
+                    "posted, or for about two days at most if it can't be. One with the "
+                    "text of a message waits only in memory. After that only the server "
+                    "has it, and decides who can read it and how long it stays."
                 </li>
                 <li>
                     <strong>"Music: "</strong>
@@ -708,7 +731,9 @@ async fn security(cx: &Cx) -> Result<impl View> {
                 "we operate. API keys, client "
                 "secrets and other credentials are kept in server-side configuration "
                 "and are never sent to your browser. Session cookies are HttpOnly and "
-                "sent only over HTTPS, and Ko-fi emails are stored only as hashes. No "
+                "sent only over HTTPS, and Ko-fi emails are stored only as hashes. The "
+                "text of messages kept for a server's log is encrypted in the "
+                "database. No "
                 "system is perfectly secure, but we limit what we keep to what each "
                 "feature needs."
             </p>
@@ -745,6 +770,12 @@ async fn retention(cx: &Cx) -> Result<impl View> {
                     "until the server deletes it. The record of each confirmed trade is "
                     "kept, with who it was with and when, because it is your history in "
                     "that server."
+                </li>
+                <li>
+                    "Messages kept for a server's log are deleted within an hour of "
+                    "reaching 24 hours, or 7 or 30 days in servers with Pro or Ultra. If "
+                    "the server switches that log off or removes Zayden, they are "
+                    "deleted within about an hour."
                 </li>
                 <li>
                     "The Google access token is revoked and discarded at connect time."

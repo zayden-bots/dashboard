@@ -283,6 +283,12 @@ async fn plan_ladder(cx: &Cx) -> Result<impl View> {
                                 </strong>
                                 " upload cooldown"
                             </li>
+                            <li class="text-[13.5px] text-text-2">
+                                "Message log: deleted and edited text kept for "
+                                <strong class="font-semibold text-text">
+                                    (plan.message_log_window())
+                                </strong>
+                            </li>
                         </ul>
                         match current.cmp(&plan) {
                             Ordering::Equal => <span

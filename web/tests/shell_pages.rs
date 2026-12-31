@@ -430,7 +430,7 @@ const RACK_STATE: &str = "min-w-[7rem] max-md:col-[1] max-md:row-[2]";
 const RACK_CONTROL: &str = "flex items-center justify-end min-w-[48px] max-md:col-[2] max-md:row-[1/span_2]";
 const RACK_LINK: &str =
     "inline-flex items-center gap-1 min-h-(--target-min) text-text font-medium";
-const PLAN_SPECS: &str = r#"<ul class="list-none m-0 p-0 flex flex-col gap-2 flex-1"><li class="text-[13.5px] text-text-2"><strong class="font-semibold text-text">50 MB</strong> Palworld save uploads</li><li class="text-[13.5px] text-text-2"><strong class="font-semibold text-text">30 min</strong> upload cooldown</li></ul>"#;
+const PLAN_SPECS: &str = r#"<ul class="list-none m-0 p-0 flex flex-col gap-2 flex-1"><li class="text-[13.5px] text-text-2"><strong class="font-semibold text-text">50 MB</strong> Palworld save uploads</li><li class="text-[13.5px] text-text-2"><strong class="font-semibold text-text">30 min</strong> upload cooldown</li><li class="text-[13.5px] text-text-2">Message log: deleted and edited text kept for <strong class="font-semibold text-text">7 days</strong></li></ul>"#;
 const ERROR_ALERT: &str = "grid w-full grid-cols-[0_1fr] items-start gap-y-1 rounded-lg border bg-background px-4 py-3 text-sm has-[>svg]:grid-cols-[1rem_1fr] has-[>svg]:gap-x-3 [&amp;>svg]:size-4 [&amp;>svg]:translate-y-0.5 border-destructive/50 text-destructive";
 const ALERT_TITLE: &str = r#"<p class="col-start-2 font-medium tracking-tight">"#;
 const TIER_BADGE: &str = "inline-flex w-fit shrink-0 items-center justify-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap border-transparent bg-foreground/5 text-foreground";

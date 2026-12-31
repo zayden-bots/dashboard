@@ -1,7 +1,7 @@
 //! The tier table the upgrade page and tier badge render.
 
 use web::guild::dto::Tier;
-use zayden_app::entitlement;
+use zayden_app::{entitlement, logged_messages};
 
 #[test]
 fn every_tier_has_its_label_price_and_limits() {
@@ -17,6 +17,19 @@ fn every_tier_has_its_label_price_and_limits() {
         assert_eq!(tier.upload_limit_mb(), limit);
         assert_eq!(tier.upload_cooldown(), cooldown);
         assert_eq!(tier.css_suffix(), suffix);
+    }
+}
+
+#[test]
+fn the_message_log_window_is_the_one_messages_are_kept_for() {
+    for tier in [Tier::Free, Tier::Pro, Tier::Ultra] {
+        let hours = logged_messages::window(tier.as_entitlement()).as_hours();
+        let shown = if hours == 24 {
+            "24 hours".to_owned()
+        } else {
+            format!("{} days", hours / 24)
+        };
+        assert_eq!(tier.message_log_window(), shown);
     }
 }
 

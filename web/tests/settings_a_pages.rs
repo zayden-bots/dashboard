@@ -261,7 +261,7 @@ async fn choose(
 }
 
 /// The stored choices of All and then of every source, in `Source::EACH` order.
-async fn choices(pool: &PgPool, guild: i64) -> TestResult<[Choice; 10]> {
+async fn choices(pool: &PgPool, guild: i64) -> TestResult<[Choice; 13]> {
     let channels = Channels::load(pool, guild).await?;
     Ok([
         Source::All,
@@ -274,6 +274,9 @@ async fn choices(pool: &PgPool, guild: i64) -> TestResult<[Choice; 10]> {
         Source::MarketplaceReports,
         Source::Server,
         Source::Members,
+        Source::Joins,
+        Source::Voice,
+        Source::Messages,
     ]
     .map(|source| channels.choice(source)))
 }
@@ -291,8 +294,9 @@ async fn queued_logs(pool: &PgPool) -> TestResult<Vec<(i64, String)>> {
     Ok(entries)
 }
 
-/// The logs form with these picks and other bots' actions logged.
-fn logs_body(picks: [&str; 10]) -> String {
+/// The logs form with these picks, other bots' actions logged and accounts
+/// marked as new for a week.
+fn logs_body(picks: [&str; 13]) -> String {
     let [
         all,
         infractions,
@@ -304,9 +308,12 @@ fn logs_body(picks: [&str; 10]) -> String {
         reports,
         server,
         members,
+        joins,
+        voice,
+        messages,
     ] = picks;
     format!(
-        "guild=7&all={all}&infractions={infractions}&honeypot={honeypot}&role_grants={roles}&tickets={tickets}&settings={settings}&marketplace={market}&marketplace_reports={reports}&server={server}&members={members}&skip_bots=false"
+        "guild=7&all={all}&infractions={infractions}&honeypot={honeypot}&role_grants={roles}&tickets={tickets}&settings={settings}&marketplace={market}&marketplace_reports={reports}&server={server}&members={members}&joins={joins}&voice={voice}&messages={messages}&skip_bots=false&young_account_days=7"
     )
 }
 
@@ -1524,6 +1531,9 @@ async fn the_logs_page_shows_each_stored_choice(
         ),
         ("server", "Server", "", "Same as the main log", true),
         ("members", "Members", "", "Same as the main log", true),
+        ("joins", "Joins", "", "Off", false),
+        ("voice", "Voice", "", "Off", false),
+        ("messages", "Messages", "", "Off", false),
     ] {
         let id = format!("logs-settings-{field}");
         assert_eq!(selected(main, &id), Some(value), "{field}");
@@ -1539,6 +1549,12 @@ async fn the_logs_page_shows_each_stored_choice(
     assert!(test.contains(r#"action="/guild/7/logs/test""#), "{test}");
     assert!(test.contains(">Send a test entry</button>"), "{test}");
     assert_eq!(duplicate_ids(&html), Vec::<String>::new());
+    assert!(
+        main.contains(
+            r#"messages sent or edited from then on. <a href="/upgrade">See plans</a></p>"#
+        ),
+        "{main}"
+    );
     pool.close().await;
 }
 
@@ -1554,7 +1570,9 @@ async fn saving_the_logs_stores_every_pick_and_tells_both_channels(
     choose(&pool, 7, &[(Source::All, Choice::Channel(100))]).await.unwrap();
     let path = "/guild/7/logs";
     let done = "/guild/7/logs#logs-settings";
-    let body = logs_body(["101", "100", "off", "", "", "", "100", "101", "", ""]);
+    let body = logs_body([
+        "101", "100", "off", "", "", "", "100", "101", "", "", "", "", "",
+    ]);
 
     let html = app.redirected(path, &body, done).await.unwrap();
 
@@ -1568,6 +1586,9 @@ async fn saving_the_logs_stores_every_pick_and_tells_both_channels(
         Choice::Follow,
         Choice::Channel(100),
         Choice::Channel(101),
+        Choice::Follow,
+        Choice::Follow,
+        Choice::Follow,
         Choice::Follow,
         Choice::Follow,
     ]);
@@ -1604,15 +1625,22 @@ async fn a_junk_log_choice_is_refused_at_its_field(
 
     for (picks, field, name) in [
         (
-            ["100", "abc", "", "", "", "", "", "", "", ""],
+            ["100", "abc", "", "", "", "", "", "", "", "", "", "", ""],
             "infractions",
             "infractions",
         ),
-        (["off", "off", "", "", "", "", "", "", "", ""], "all", "all"),
+        (["off", "off", "", "", "", "", "", "", "", "", "", "", ""], "all", "all"),
         (
-            ["", "off", "", "", "", "", "", "off", "", ""],
+            ["", "off", "", "", "", "", "", "off", "", "", "", "", ""],
             "marketplace-reports",
             "marketplace_reports",
+        ),
+        (["", "", "", "", "", "", "", "", "", "", "off", "", ""], "joins", "joins"),
+        (["", "", "", "", "", "", "", "", "", "", "", "off", ""], "voice", "voice"),
+        (
+            ["", "", "", "", "", "", "", "", "", "", "", "", "off"],
+            "messages",
+            "messages",
         ),
     ] {
         let html = app
@@ -1652,7 +1680,7 @@ async fn saving_the_logs_without_a_channel_list_changes_nothing(
     let stored = choices(&pool, 7).await.unwrap();
     let down = r#"{"message":"boom","code":0}"#;
     app.discord.reply("GET", "/guilds/7/channels", 500, down);
-    let picks = ["100", "off", "", "", "", "", "101", "", "", ""];
+    let picks = ["100", "off", "", "", "", "", "101", "", "", "", "", "", ""];
 
     let html = app.page("/guild/7/logs").await.unwrap();
     let names = [
@@ -1666,6 +1694,9 @@ async fn saving_the_logs_without_a_channel_list_changes_nothing(
         "marketplace_reports",
         "server",
         "members",
+        "joins",
+        "voice",
+        "messages",
     ];
     for (name, value) in names.into_iter().zip(picks) {
         let kept = format!(r#"<input type="hidden" name="{name}" value="{value}">"#);
@@ -1703,12 +1734,12 @@ async fn a_new_log_channel_has_to_take_the_bots_posts(
 
     for (picks, field, reason) in [
         (
-            ["101", "100", "", "", "", "", "", "", "", ""],
+            ["101", "100", "", "", "", "", "", "", "", "", "", "", ""],
             "infractions",
             "Zayden can't post there. It needs View Channel, Send Messages and Embed Links in that channel.",
         ),
         (
-            ["101", "", "103", "", "", "", "", "", "", ""],
+            ["101", "", "103", "", "", "", "", "", "", "", "", "", ""],
             "honeypot",
             "pick a text or announcement channel",
         ),
@@ -1718,13 +1749,13 @@ async fn a_new_log_channel_has_to_take_the_bots_posts(
         let id = format!("logs-settings-{field}");
         assert_eq!(field_error(&html, &id), Some(reason), "{picks:?}: {html}");
     }
-    let body = logs_body(["101", "", "", "", "", "", "999", "", "", ""]);
+    let body = logs_body(["101", "", "", "", "", "", "999", "", "", "", "", "", ""]);
     let html = app.submit("/guild/7/logs", &body, refused).await.unwrap();
     assert_eq!(
         summary(&html, "logs-settings"),
         Some("Not saved: that channel is not in this server")
     );
-    assert_eq!(choices(&pool, 7).await.unwrap(), [Choice::Follow; 10]);
+    assert_eq!(choices(&pool, 7).await.unwrap(), [Choice::Follow; 13]);
 
     choose(&pool, 7, &[
         (Source::Infractions, Choice::Channel(100)),
@@ -1735,7 +1766,7 @@ async fn a_new_log_channel_has_to_take_the_bots_posts(
     .unwrap();
     app.redirected(
         "/guild/7/logs",
-        &logs_body(["101", "100", "103", "", "", "", "999", "", "", ""]),
+        &logs_body(["101", "100", "103", "", "", "", "999", "", "", "", "", "", ""]),
         "/guild/7/logs#logs-settings",
     )
     .await
@@ -1748,6 +1779,9 @@ async fn a_new_log_channel_has_to_take_the_bots_posts(
         Choice::Follow,
         Choice::Follow,
         Choice::Channel(999),
+        Choice::Follow,
+        Choice::Follow,
+        Choice::Follow,
         Choice::Follow,
         Choice::Follow,
         Choice::Follow,
@@ -1818,7 +1852,7 @@ async fn the_logs_page_warns_when_it_cannot_read_the_audit_log(
     let pool = test_pool(options, connect).await.unwrap();
     let app = harness(&pool).await.unwrap();
     serve_bot(&app.discord);
-    let warning = "Zayden can't see what staff do in Discord, so the server and members logs stay empty. It needs the View Audit Log permission.";
+    let warning = "Zayden can't see what staff do in Discord. The server and members logs stay empty, the voice log misses staff who move or disconnect someone, and the messages log doesn't say when staff delete or pin something. It needs the View Audit Log permission.";
     let warnings = async || {
         let html = app.page("/guild/7/logs").await.unwrap();
         let main = main_content(&html);
@@ -1845,7 +1879,23 @@ async fn the_logs_page_warns_when_it_cannot_read_the_audit_log(
     .unwrap();
     assert_eq!(warnings().await, (0, 0), "both logs are off");
 
-    choose(&pool, 7, &[(Source::Server, Choice::Follow)]).await.unwrap();
+    choose(&pool, 7, &[(Source::Voice, Choice::Channel(100))]).await.unwrap();
+    assert_eq!(warnings().await, (1, 1), "the voice log is on");
+
+    choose(&pool, 7, &[
+        (Source::Voice, Choice::Follow),
+        (Source::Messages, Choice::Channel(100)),
+    ])
+    .await
+    .unwrap();
+    assert_eq!(warnings().await, (1, 1), "the messages log is on");
+
+    choose(&pool, 7, &[
+        (Source::Messages, Choice::Follow),
+        (Source::Server, Choice::Follow),
+    ])
+    .await
+    .unwrap();
     assert_eq!(warnings().await, (1, 1), "the server log is on");
 
     for mods in [CAN_LOG | Permissions::VIEW_AUDIT_LOG, Permissions::ADMINISTRATOR] {
@@ -1869,7 +1919,7 @@ async fn leaving_out_other_bots_is_saved_and_logged(
     let toggle = "logs-settings-skip-bots";
     let path = "/guild/7/logs";
     let done = "/guild/7/logs#logs-settings";
-    let logged = logs_body(["100", "", "", "", "", "", "", "", "", ""]);
+    let logged = logs_body(["100", "", "", "", "", "", "", "", "", "", "", "", ""]);
     let left_out = logged.replace("skip_bots=false", "skip_bots=true");
 
     let html = app.page(path).await.unwrap();
@@ -1893,6 +1943,258 @@ async fn leaving_out_other_bots_is_saved_and_logged(
 
     assert!(!logging.get(7).await.unwrap().skip_bots);
     assert_eq!(selected(&html, toggle), Some("false"));
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_joins_voice_and_messages_logs_never_take_the_main_channel(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    serve_bot(&app.discord);
+    choose(&pool, 7, &[(Source::All, Choice::Channel(100))]).await.unwrap();
+    let path = "/guild/7/logs";
+    let done = "/guild/7/logs#logs-settings";
+    let stored = async || {
+        let channels = Channels::load(&pool, 7).await.unwrap();
+        [Source::Joins, Source::Voice, Source::Messages]
+            .map(|source| (channels.choice(source), channels.channel(source)))
+    };
+    let shows_off = |html: &str| {
+        for id in
+            ["logs-settings-joins", "logs-settings-voice", "logs-settings-messages"]
+        {
+            assert_eq!(selected(html, id), Some(""), "{id}");
+            assert!(
+                element(html, "select", id)
+                    .unwrap()
+                    .contains(r#"<option value="" selected="">Off<"#),
+                "{html}"
+            );
+        }
+    };
+
+    shows_off(&app.page(path).await.unwrap());
+    assert_eq!(stored().await, [(Choice::Follow, None); 3]);
+
+    let picked =
+        logs_body(["100", "", "", "", "", "", "", "", "", "", "101", "100", "101"]);
+    let html = app.redirected(path, &picked, done).await.unwrap();
+    assert_eq!(stored().await, [
+        (Choice::Channel(101), Some(101)),
+        (Choice::Channel(100), Some(100)),
+        (Choice::Channel(101), Some(101)),
+    ]);
+    assert_eq!(selected(&html, "logs-settings-joins"), Some("101"));
+    assert_eq!(selected(&html, "logs-settings-voice"), Some("100"));
+    assert_eq!(selected(&html, "logs-settings-messages"), Some("101"));
+
+    let cleared = logs_body(["100", "", "", "", "", "", "", "", "", "", "", "", ""]);
+    let html = app.redirected(path, &cleared, done).await.unwrap();
+    assert_eq!(stored().await, [(Choice::Follow, None); 3]);
+    shows_off(&html);
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_age_that_marks_an_account_as_new_is_checked_before_saving(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    serve_bot(&app.discord);
+    let logging = &app.app.settings.logging;
+    let field = "logs-settings-young-account-days";
+    let path = "/guild/7/logs";
+    let done = "/guild/7/logs#logs-settings";
+    let body = |main: &str, days: &str| {
+        logs_body([main, "", "", "", "", "", "", "", "", "", "", "", ""])
+            .replace("young_account_days=7", &format!("young_account_days={days}"))
+    };
+
+    let html = app.page(path).await.unwrap();
+    assert_eq!(value(&html, field), Some("7"));
+    assert!(canonical(&html).contains(r#"max="365" min="0""#), "{html}");
+
+    for days in ["0", "365"] {
+        let html = app.redirected(path, &body("100", days), done).await.unwrap();
+        let saved = logging.get(7).await.unwrap().young_account_days;
+        assert_eq!(saved.to_string(), days);
+        assert_eq!(value(&html, field), Some(days));
+    }
+
+    let stored = choices(&pool, 7).await.unwrap();
+    for days in ["-1", "366", "x", ""] {
+        let sent = body("101", days).replace("skip_bots=false", "skip_bots=true");
+        let html =
+            app.submit(path, &sent, StatusCode::UNPROCESSABLE_ENTITY).await.unwrap();
+        assert_eq!(
+            field_error(&html, field),
+            Some("invalid value for `young_account_days`"),
+            "{days:?}: {html}"
+        );
+        assert_eq!(value(&html, field), Some(days));
+        let row = logging.get(7).await.unwrap();
+        assert_eq!((row.young_account_days, row.skip_bots), (365, false));
+        assert_eq!(choices(&pool, 7).await.unwrap(), stored);
+    }
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_voice_and_messages_logs_keep_what_they_leave_out(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    app.discord.reply(
+        "GET",
+        "/guilds/7/members/900",
+        200,
+        r#"{"communication_disabled_until":null,"deaf":false,"flags":0,"joined_at":null,"mute":false,"nick":"Quiet One","roles":[],"user":{"accent_color":null,"avatar":null,"avatar_decoration":null,"avatar_decoration_data":null,"banner":null,"discriminator":"0","id":"900","username":"quiet"}}"#,
+    );
+    register_bot(&pool).await.unwrap();
+    choose(&pool, 7, &[(Source::Voice, Choice::Channel(100))]).await.unwrap();
+    let logging = &app.app.settings.logging;
+    let kept = async || {
+        let row = logging.get(7).await.unwrap();
+        (
+            row.ignored_channel_ids.clone(),
+            row.ignored_role_ids.clone(),
+            row.ignored_user_ids.clone(),
+        )
+    };
+    let page = "/guild/7/logs";
+    let add = "/guild/7/logs/ignore";
+    let remove = "/guild/7/logs/stop-ignoring";
+    let done = "/guild/7/logs#logs-ignored";
+    let refused = StatusCode::UNPROCESSABLE_ENTITY;
+
+    let html = app.page(page).await.unwrap();
+    assert!(html.contains("Nothing is left out."), "{html}");
+    let channels = element(&html, "select", "ignore-channel-id").unwrap();
+    for id in ["100", "101", "102", "103", "104"] {
+        let option = format!(r#"value="{id}""#);
+        assert!(channels.contains(&option), "{id}: {channels}");
+    }
+
+    let html =
+        app.redirected(add, "guild=7&kind=channel&id=103", done).await.unwrap();
+    assert!(html.contains("Left out of the voice and messages logs."), "{html}");
+    assert!(!html.contains("Nothing is left out."), "{html}");
+    let entries = queued_logs(&pool).await.unwrap();
+    let [(100, entry)] = entries.as_slice() else {
+        panic!("one entry: {entries:?}");
+    };
+    for line in ["**Channels left out of the voice and messages logs:**", "<#103>"] {
+        assert!(entry.contains(line), "{line}: {entry}");
+    }
+    app.redirected(add, "guild=7&kind=channel&id=102", done).await.unwrap();
+    app.redirected(add, "guild=7&kind=role&id=200", done).await.unwrap();
+    app.redirected(add, "guild=7&kind=channel&id=100", done).await.unwrap();
+    app.redirected(add, "guild=7&kind=channel&id=104", done).await.unwrap();
+    let html =
+        app.redirected(add, "guild=7&kind=member&id=+900+", done).await.unwrap();
+    assert_eq!(kept().await, (vec![103, 102, 100, 104], vec![200], vec![900]));
+    for name in
+        ["#lobby", "Voice (category)", "#rules", "#help", "@Mods", "Quiet One"]
+    {
+        assert!(html.contains(&format!("Remove {name}")), "{name}: {html}");
+    }
+    for (field, id) in [
+        ("ignore-channel-id", "100"),
+        ("ignore-channel-id", "103"),
+        ("ignore-channel-id", "104"),
+        ("ignore-role-id", "200"),
+    ] {
+        let select = element(&html, "select", field).unwrap();
+        assert!(!select.contains(&format!(r#"value="{id}""#)), "{select}");
+    }
+    assert_eq!(duplicate_ids(&html), Vec::<String>::new());
+    queued_logs(&pool).await.unwrap();
+
+    for (kind, id, error) in [
+        ("channel", "103", "that is already left out"),
+        ("role", "200", "that is already left out"),
+        ("member", "900", "that is already left out"),
+        ("role", "7", "pick one, or enter a valid ID"),
+        ("channel", "", "pick one, or enter a valid ID"),
+        ("role", "-5", "pick one, or enter a valid ID"),
+        ("member", "abc", "pick one, or enter a valid ID"),
+    ] {
+        let body = format!("guild=7&kind={kind}&id={id}");
+        let html = app.submit(add, &body, refused).await.unwrap();
+        let field = format!("ignore-{kind}-id");
+        assert_eq!(field_error(&html, &field), Some(error), "{body}: {html}");
+        assert_eq!(
+            summary(&html, &format!("ignore-{kind}")),
+            Some(format!("Not added: {error}").as_str()),
+            "{body}"
+        );
+    }
+    for body in [
+        "guild=7&kind=channel&id=999",
+        "guild=7&kind=channel&id=301",
+        "guild=7&kind=role&id=999",
+        "guild=8&kind=member&id=901",
+        "guild=7&kind=server&id=901",
+    ] {
+        app.submit(add, body, refused).await.unwrap();
+    }
+    assert_eq!(kept().await, (vec![103, 102, 100, 104], vec![200], vec![900]));
+    assert_eq!(queued_logs(&pool).await.unwrap(), []);
+
+    let cleared = logs_body(["", "", "", "", "", "", "", "", "", "", "", "100", ""]);
+    app.redirected(page, &cleared, "/guild/7/logs#logs-settings").await.unwrap();
+    assert_eq!(
+        kept().await,
+        (vec![103, 102, 100, 104], vec![200], vec![900]),
+        "saving the form keeps the lists"
+    );
+
+    let html =
+        app.redirected(remove, "guild=7&kind=channel&id=103", done).await.unwrap();
+    assert!(html.contains("Logged again."), "{html}");
+    assert_eq!(kept().await, (vec![102, 100, 104], vec![200], vec![900]));
+    let entries = queued_logs(&pool).await.unwrap();
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    let html =
+        app.submit(remove, "guild=7&kind=channel&id=103", refused).await.unwrap();
+    assert_eq!(
+        summary(&html, "stop-ignoring"),
+        Some("Not removed: that isn't left out")
+    );
+
+    logging
+        .update_unlogged(7, |row| {
+            row.ignored_channel_ids = (300..325).collect();
+            row.ignored_role_ids = (400..425).collect();
+            row.ignored_user_ids = (500..525).collect();
+        })
+        .await
+        .unwrap();
+    let html = app.page(page).await.unwrap();
+    for (kind, id) in [("channel", "103"), ("role", "201"), ("member", "900")] {
+        let full =
+            format!("All 25 {kind} slots are in use. Remove one to add another.");
+        assert!(html.contains(&full), "{kind}: {html}");
+        assert!(element(&html, "form", &format!("ignore-{kind}")).is_none());
+        let body = format!("guild=7&kind={kind}&id={id}");
+        app.submit(add, &body, refused).await.unwrap();
+    }
+    assert!(html.contains("Remove unknown (300)"), "{html}");
+    assert!(html.contains("Remove unknown (400)"), "{html}");
+    assert!(html.contains("Remove unknown (500)"), "{html}");
+    assert_eq!(duplicate_ids(&html), Vec::<String>::new());
+    let (channels, roles, members) = kept().await;
+    assert_eq!((channels.len(), roles.len(), members.len()), (25, 25, 25));
+
+    app.redirected(remove, "guild=7&kind=channel&id=300", done).await.unwrap();
+    assert_eq!(kept().await.0.len(), 24, "a deleted channel can be removed");
     pool.close().await;
 }
 
@@ -1947,10 +2249,20 @@ async fn only_a_server_manager_changes_or_tests_the_logs(
     register_bot(&pool).await.unwrap();
     choose(&pool, 8, &[(Source::All, Choice::Channel(100))]).await.unwrap();
     let stored = choices(&pool, 8).await.unwrap();
-    let save = "guild=8&all=&infractions=&honeypot=&role_grants=&tickets=&settings=&marketplace=&marketplace_reports=&server=&members=&skip_bots=false";
+    app.app
+        .settings
+        .logging
+        .update_unlogged(8, |row| row.ignored_user_ids = vec![6])
+        .await
+        .unwrap();
+    let save = "guild=8&all=&infractions=&honeypot=&role_grants=&tickets=&settings=&marketplace=&marketplace_reports=&server=&members=&joins=&voice=&messages=&skip_bots=false&young_account_days=7";
 
-    for (path, body) in [("/guild/8/logs", save), ("/guild/8/logs/test", "guild=8")]
-    {
+    for (path, body) in [
+        ("/guild/8/logs", save),
+        ("/guild/8/logs/test", "guild=8"),
+        ("/guild/8/logs/ignore", "guild=8&kind=member&id=5"),
+        ("/guild/8/logs/stop-ignoring", "guild=8&kind=member&id=6"),
+    ] {
         let html =
             app.submit(path, body, StatusCode::UNPROCESSABLE_ENTITY).await.unwrap();
         assert_eq!(summary(&html, "page"), Some("Not saved: forbidden"), "{path}");
@@ -1968,6 +2280,8 @@ async fn only_a_server_manager_changes_or_tests_the_logs(
         Some("Not sent: invalid value for `guild`")
     );
     assert_eq!(choices(&pool, 8).await.unwrap(), stored);
+    let logging = app.app.settings.logging.get(8).await.unwrap();
+    assert_eq!(logging.ignored_user_ids, [6]);
     assert_eq!(queued_logs(&pool).await.unwrap(), []);
     pool.close().await;
 }

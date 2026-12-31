@@ -1,7 +1,13 @@
 //! How settings saves read the strings their forms submit.
 
 use web::guild::GuildError;
-use web::guild::logs::{LOG_OFF, choice_value, parse_choice};
+use web::guild::logs::{
+    Ignored,
+    LOG_OFF,
+    choice_value,
+    parse_choice,
+    parse_young_days,
+};
 use web::guild::parse::{
     opt_str,
     parse_answer_max_tokens,
@@ -192,4 +198,29 @@ fn a_junk_log_choice_is_neither_follow_nor_off() {
         assert_eq!(parse_choice("all", raw, true), refused, "{raw:?}");
     }
     assert_eq!(parse_choice("all", LOG_OFF, false), refused);
+}
+
+#[test]
+fn the_new_account_age_stays_within_a_year() {
+    for (raw, days) in [("0", 0), (" 7 ", 7), ("365", 365)] {
+        assert_eq!(parse_young_days(raw), Ok(days), "{raw:?}");
+    }
+    let refused = Err(GuildError::InvalidField("young_account_days"));
+    for raw in ["", "-1", "366", "x", "1.5"] {
+        assert_eq!(parse_young_days(raw), refused, "{raw:?}");
+    }
+}
+
+#[test]
+fn an_ignored_kind_reads_back_as_it_was_written() {
+    for kind in Ignored::EACH {
+        assert_eq!(Ignored::parse(kind.as_str()), Ok(kind));
+    }
+    for raw in ["", "Role", "user"] {
+        assert_eq!(
+            Ignored::parse(raw),
+            Err(GuildError::InvalidField("kind")),
+            "{raw:?}"
+        );
+    }
 }

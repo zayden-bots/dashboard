@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use zayden_app::mod_log::Channels;
 
 use crate::auth::{ChannelInfo, LogProblem, RoleInfo};
+use crate::guild::logs::Ignored;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuildInfo {
@@ -90,6 +91,15 @@ pub struct LogsSection {
     pub problems: Vec<(i64, LogProblem)>,
     pub audit_log_hidden: bool,
     pub skip_bots: bool,
+    pub young_account_days: String,
+    pub ignored: Vec<IgnoredRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IgnoredRow {
+    pub kind: Ignored,
+    pub id: String,
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

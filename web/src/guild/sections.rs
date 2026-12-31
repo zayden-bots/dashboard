@@ -2,9 +2,11 @@ use std::collections::BTreeSet;
 
 use deadlock::db::announce::PatchAnnounceRow;
 use deadlock::db::{squad_channel, summary_channel};
+use futures_util::future::join_all;
 use sqlx::PgPool;
 use topcoat::context::Cx;
 use twilight_http::Client;
+use zayden_app::config::LoggingSettingsRow;
 use zayden_app::mod_log::{Channels, Source};
 use zayden_app::state::AppState as ZaydenAppState;
 
@@ -16,6 +18,7 @@ use super::dto::{
     FaqSection,
     GeneralSection,
     HoneypotSection,
+    IgnoredRow,
     LfgSection,
     LogsSection,
     MarketplaceSection,
@@ -29,10 +32,10 @@ use super::dto::{
     TicketsSection,
 };
 use super::error::{GuildError, server_err};
-use super::logs::{channel_problems, choice_value};
+use super::logs::{Ignored, channel_problems, choice_value, ignored_ids};
 use super::parse::opt_str;
 use super::patreon::fetch_patreon_status;
-use super::support::{fetch_helper_links, fetch_support_roles};
+use super::support::{display_name, fetch_helper_links, fetch_support_roles};
 use super::youtube::fetch_youtube_status;
 use crate::auth::{LogCheck, db_pool, guild_client, web_state};
 use crate::state::DiscordState;
@@ -115,6 +118,35 @@ async fn lfg_section(
     })
 }
 
+async fn ignored_rows(
+    cx: &Cx,
+    guild_id: i64,
+    logging: &LoggingSettingsRow,
+) -> Vec<IgnoredRow> {
+    let lookup = match (web_state(cx), guild_client(cx, guild_id).await) {
+        (Ok(state), Ok(http)) => Some((&state.discord, http)),
+        _ => None,
+    };
+    let lookup = lookup.as_ref();
+
+    join_all(ignored_ids(logging).map(async |(kind, id)| {
+        let name = match lookup {
+            Some((discord, http)) if kind == Ignored::Member => Some(
+                display_name(
+                    discord,
+                    http,
+                    guild_id.cast_unsigned(),
+                    id.cast_unsigned(),
+                )
+                .await,
+            ),
+            _ => None,
+        };
+        IgnoredRow { kind, id: id.to_string(), name }
+    }))
+    .await
+}
+
 async fn logs_section(
     cx: &Cx,
     app: &ZaydenAppState,
@@ -131,9 +163,10 @@ async fn logs_section(
             tracing::warn!(guild_id, %error, "cannot check the log channels");
             LogCheck::default()
         });
-    let reads_audit_log = [Source::Server, Source::Members]
-        .into_iter()
-        .any(|source| choices.channel(source).is_some());
+    let reads_audit_log =
+        [Source::Server, Source::Members, Source::Voice, Source::Messages]
+            .into_iter()
+            .any(|source| choices.channel(source).is_some());
     let logging = app.settings.logging.get(guild_id).await.map_err(server_err)?;
 
     Ok(LogsSection {
@@ -141,6 +174,8 @@ async fn logs_section(
         problems: check.problems,
         audit_log_hidden: check.audit_log_hidden && reads_audit_log,
         skip_bots: logging.skip_bots,
+        young_account_days: logging.young_account_days.to_string(),
+        ignored: ignored_rows(cx, guild_id, &logging).await,
     })
 }
 
