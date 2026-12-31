@@ -38,7 +38,7 @@ struct Row {
     help: &'static str,
 }
 
-const ROWS: [Row; 5] = [
+const ROWS: [Row; 8] = [
     Row {
         name: "all",
         source: Source::All,
@@ -59,6 +59,27 @@ const ROWS: [Row; 5] = [
         empty: "Same as the main log",
         may_be_off: true,
         help: "Everyone the honeypot bans, and whether they can rejoin.",
+    },
+    Row {
+        name: "role_grants",
+        source: Source::RoleGrants,
+        empty: "Same as the main log",
+        may_be_off: true,
+        help: "Roles that Zayden gives or takes away by a rule, and roles it wasn't allowed to change.",
+    },
+    Row {
+        name: "tickets",
+        source: Source::Tickets,
+        empty: "Same as the main log",
+        may_be_off: true,
+        help: "Tickets that are solved, closed, or closed for being idle.",
+    },
+    Row {
+        name: "settings",
+        source: Source::Settings,
+        empty: "Same as the main log",
+        may_be_off: true,
+        help: "Who changed which setting, and modules switched on or off. Not covered yet: counting, games, levels, rewards, feeds, support roles and helper links, reaction roles, and greeting channels and images.",
     },
     Row {
         name: "marketplace",

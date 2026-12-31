@@ -1695,7 +1695,7 @@ async fn faq_articles_have_list_new_and_edit_pages(
         "the sub-page names itself under the Support heading: {html}"
     );
 
-    app.app.settings.support.update(7, |_| {}).await.unwrap();
+    app.app.settings.support.update_unlogged(7, |_| {}).await.unwrap();
     let body = "guild=7&title=Fixing+502&summary=Restart+it&category=&tags=Radarr%2C+radarr%2C+HTTP&content=Restart+Radarr.";
     let response =
         app.post(&format!("{faq}/new"), body, Some(MEMBER)).await.unwrap();

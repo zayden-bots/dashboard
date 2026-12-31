@@ -36,6 +36,7 @@ use crate::guild::command_permissions::{
     with_channel_allowlist,
 };
 use crate::guild::dto::Tier;
+use crate::guild::editor;
 use crate::guild::tier::guild_server_tier;
 
 const COMMAND: &str = "good";
@@ -201,6 +202,7 @@ pub async fn save_greeting_messages(
     GreetingsSettings::save_messages(
         &app.settings.greetings,
         guild_ref(guild_id)?,
+        editor(cx).await?,
         &form.morning_message,
         &form.night_message,
     )
@@ -270,6 +272,7 @@ pub async fn save_greeting_cooldowns(
     GreetingsSettings::save_cooldowns(
         &app.settings.greetings,
         guild_id,
+        editor(cx).await?,
         requested,
         floor,
     )

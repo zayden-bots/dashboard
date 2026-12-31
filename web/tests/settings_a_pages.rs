@@ -254,13 +254,16 @@ async fn choose(
     Ok(())
 }
 
-/// The stored choices of All, Infractions, Honeypot, Marketplace and Reports.
-async fn choices(pool: &PgPool, guild: i64) -> TestResult<[Choice; 5]> {
+/// The stored choices of All and then of every source, in `Source::EACH` order.
+async fn choices(pool: &PgPool, guild: i64) -> TestResult<[Choice; 8]> {
     let channels = Channels::load(pool, guild).await?;
     Ok([
         Source::All,
         Source::Infractions,
         Source::Honeypot,
+        Source::RoleGrants,
+        Source::Tickets,
+        Source::Settings,
         Source::Marketplace,
         Source::MarketplaceReports,
     ]
@@ -280,10 +283,11 @@ async fn queued_logs(pool: &PgPool) -> TestResult<Vec<(i64, String)>> {
     Ok(entries)
 }
 
-fn logs_body(picks: [&str; 5]) -> String {
-    let [all, infractions, honeypot, marketplace, reports] = picks;
+fn logs_body(picks: [&str; 8]) -> String {
+    let [all, infractions, honeypot, roles, tickets, settings, market, reports] =
+        picks;
     format!(
-        "guild=7&all={all}&infractions={infractions}&honeypot={honeypot}&marketplace={marketplace}&marketplace_reports={reports}"
+        "guild=7&all={all}&infractions={infractions}&honeypot={honeypot}&role_grants={roles}&tickets={tickets}&settings={settings}&marketplace={market}&marketplace_reports={reports}"
     )
 }
 
@@ -746,13 +750,17 @@ async fn every_page_renders_its_stored_settings(
 
     settings
         .channels
-        .update(7, |p| {
+        .update_unlogged(7, |p| {
             p.rules_channel_id = Some(100);
             p.spoiler_channel_id = Some(999);
         })
         .await
         .unwrap();
-    settings.roles.update(7, |p| p.sleep_role_id = Some(201)).await.unwrap();
+    settings
+        .roles
+        .update_unlogged(7, |p| p.sleep_role_id = Some(201))
+        .await
+        .unwrap();
     assert_eq!(settings.channels.get(7).await.unwrap().rules_channel_id, Some(100));
 
     let html = app.page("/guild/7/settings").await.unwrap();
@@ -793,7 +801,7 @@ async fn every_page_renders_its_stored_settings(
 
     settings
         .ai
-        .update(7, |p| {
+        .update_unlogged(7, |p| {
             p.enabled = true;
             p.channel_id = Some(101);
         })
@@ -877,7 +885,7 @@ async fn every_page_renders_its_stored_settings(
 
     settings
         .lfg
-        .update(7, |p| {
+        .update_unlogged(7, |p| {
             p.lfg_role_id = Some(200);
             p.lfg_scheduled_thread_id = Some(300);
         })
@@ -906,7 +914,7 @@ async fn every_page_renders_its_stored_settings(
 
     settings
         .temp_voice
-        .update(7, |p| p.temp_voice_category = Some(102))
+        .update_unlogged(7, |p| p.temp_voice_category = Some(102))
         .await
         .unwrap();
     let html = app.page("/guild/7/temp-voice").await.unwrap();
@@ -1226,7 +1234,7 @@ async fn temp_voice_keeps_the_roles_that_can_make_channels_persistent(
     );
 
     temp_voice
-        .update(7, |row| row.persistent_role_ids = (300..310).collect())
+        .update_unlogged(7, |row| row.persistent_role_ids = (300..310).collect())
         .await
         .unwrap();
     let html = app.page(page).await.unwrap();
@@ -1254,7 +1262,7 @@ async fn the_marketplace_keeps_its_tags_and_its_log_channel(
     app.discord.reply("GET", "/guilds/7/channels", 200, &channels);
     serve_bot(&app.discord);
     let settings = &app.app.settings.market;
-    settings.update(7, |p| p.trader_role_id = Some(201)).await.unwrap();
+    settings.update_unlogged(7, |p| p.trader_role_id = Some(201)).await.unwrap();
     let filled = |forum: u64, role: u64, log: &str, sell: &str| {
         let tags = MARKET_TAGS.map(|tag| {
             let id = if tag.key == "sell" { sell } else { "" };
@@ -1484,6 +1492,9 @@ async fn the_logs_page_shows_each_stored_choice(
         ("all", "Main log", "100", "Off", false),
         ("infractions", "Infractions", "", "Same as the main log", true),
         ("honeypot", "Honeypot", "off", "Same as the main log", true),
+        ("role-grants", "Roles", "", "Same as the main log", true),
+        ("tickets", "Tickets", "", "Same as the main log", true),
+        ("settings", "Settings", "", "Same as the main log", true),
         ("marketplace", "Marketplace", "101", "Same as the main log", true),
         (
             "marketplace-reports",
@@ -1522,7 +1533,7 @@ async fn saving_the_logs_stores_every_pick_and_tells_both_channels(
     choose(&pool, 7, &[(Source::All, Choice::Channel(100))]).await.unwrap();
     let path = "/guild/7/logs";
     let done = "/guild/7/logs#logs-settings";
-    let body = logs_body(["101", "100", "off", "100", "101"]);
+    let body = logs_body(["101", "100", "off", "", "", "", "100", "101"]);
 
     let html = app.redirected(path, &body, done).await.unwrap();
 
@@ -1531,6 +1542,9 @@ async fn saving_the_logs_stores_every_pick_and_tells_both_channels(
         Choice::Channel(101),
         Choice::Channel(100),
         Choice::Off,
+        Choice::Follow,
+        Choice::Follow,
+        Choice::Follow,
         Choice::Channel(100),
         Choice::Channel(101),
     ]);
@@ -1566,9 +1580,13 @@ async fn a_junk_log_choice_is_refused_at_its_field(
     let stored = choices(&pool, 7).await.unwrap();
 
     for (picks, field, name) in [
-        (["100", "abc", "", "", ""], "infractions", "infractions"),
-        (["off", "off", "", "", ""], "all", "all"),
-        (["", "off", "", "", "off"], "marketplace-reports", "marketplace_reports"),
+        (["100", "abc", "", "", "", "", "", ""], "infractions", "infractions"),
+        (["off", "off", "", "", "", "", "", ""], "all", "all"),
+        (
+            ["", "off", "", "", "", "", "", "off"],
+            "marketplace-reports",
+            "marketplace_reports",
+        ),
     ] {
         let html = app
             .submit(
@@ -1585,6 +1603,49 @@ async fn a_junk_log_choice_is_refused_at_its_field(
         );
         assert_eq!(choices(&pool, 7).await.unwrap(), stored);
     }
+    assert_eq!(queued_logs(&pool).await.unwrap(), []);
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn saving_the_logs_without_a_channel_list_changes_nothing(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    register_bot(&pool).await.unwrap();
+    choose(&pool, 7, &[
+        (Source::All, Choice::Channel(100)),
+        (Source::Infractions, Choice::Off),
+        (Source::Marketplace, Choice::Channel(101)),
+    ])
+    .await
+    .unwrap();
+    let stored = choices(&pool, 7).await.unwrap();
+    let down = r#"{"message":"boom","code":0}"#;
+    app.discord.reply("GET", "/guilds/7/channels", 500, down);
+    let picks = ["100", "off", "", "", "", "", "101", ""];
+
+    let html = app.page("/guild/7/logs").await.unwrap();
+    let names = [
+        "all",
+        "infractions",
+        "honeypot",
+        "role_grants",
+        "tickets",
+        "settings",
+        "marketplace",
+        "marketplace_reports",
+    ];
+    for (name, value) in names.into_iter().zip(picks) {
+        let kept = format!(r#"<input type="hidden" name="{name}" value="{value}">"#);
+        assert!(html.contains(&kept), "{kept}: {html}");
+    }
+
+    let done = "/guild/7/logs#logs-settings";
+    app.redirected("/guild/7/logs", &logs_body(picks), done).await.unwrap();
+    assert_eq!(choices(&pool, 7).await.unwrap(), stored);
     assert_eq!(queued_logs(&pool).await.unwrap(), []);
     pool.close().await;
 }
@@ -1613,12 +1674,12 @@ async fn a_new_log_channel_has_to_take_the_bots_posts(
 
     for (picks, field, reason) in [
         (
-            ["101", "100", "", "", ""],
+            ["101", "100", "", "", "", "", "", ""],
             "infractions",
             "Zayden can't post there. It needs View Channel, Send Messages and Embed Links in that channel.",
         ),
         (
-            ["101", "", "103", "", ""],
+            ["101", "", "103", "", "", "", "", ""],
             "honeypot",
             "pick a text or announcement channel",
         ),
@@ -1628,13 +1689,13 @@ async fn a_new_log_channel_has_to_take_the_bots_posts(
         let id = format!("logs-settings-{field}");
         assert_eq!(field_error(&html, &id), Some(reason), "{picks:?}: {html}");
     }
-    let body = logs_body(["101", "", "", "999", ""]);
+    let body = logs_body(["101", "", "", "", "", "", "999", ""]);
     let html = app.submit("/guild/7/logs", &body, refused).await.unwrap();
     assert_eq!(
         summary(&html, "logs-settings"),
         Some("Not saved: that channel is not in this server")
     );
-    assert_eq!(choices(&pool, 7).await.unwrap(), [Choice::Follow; 5]);
+    assert_eq!(choices(&pool, 7).await.unwrap(), [Choice::Follow; 8]);
 
     choose(&pool, 7, &[
         (Source::Infractions, Choice::Channel(100)),
@@ -1645,7 +1706,7 @@ async fn a_new_log_channel_has_to_take_the_bots_posts(
     .unwrap();
     app.redirected(
         "/guild/7/logs",
-        &logs_body(["101", "100", "103", "999", ""]),
+        &logs_body(["101", "100", "103", "", "", "", "999", ""]),
         "/guild/7/logs#logs-settings",
     )
     .await
@@ -1654,6 +1715,9 @@ async fn a_new_log_channel_has_to_take_the_bots_posts(
         Choice::Channel(101),
         Choice::Channel(100),
         Choice::Channel(103),
+        Choice::Follow,
+        Choice::Follow,
+        Choice::Follow,
         Choice::Channel(999),
         Choice::Follow,
     ]);
@@ -1749,7 +1813,8 @@ async fn a_test_entry_goes_to_every_channel_in_use(
     let [(100, main), (101, reports)] = entries.as_slice() else {
         panic!("one entry per channel: {entries:?}");
     };
-    assert!(main.contains("Infractions, Honeypot, Marketplace"), "{main}");
+    let followers = "Infractions, Honeypot, Roles, Tickets, Settings, Marketplace";
+    assert!(main.contains(followers), "{main}");
     assert!(reports.contains("Marketplace reports"), "{reports}");
     pool.close().await;
 }
@@ -1765,8 +1830,7 @@ async fn only_a_server_manager_changes_or_tests_the_logs(
     register_bot(&pool).await.unwrap();
     choose(&pool, 8, &[(Source::All, Choice::Channel(100))]).await.unwrap();
     let stored = choices(&pool, 8).await.unwrap();
-    let save =
-        "guild=8&all=&infractions=&honeypot=&marketplace=&marketplace_reports=";
+    let save = "guild=8&all=&infractions=&honeypot=&role_grants=&tickets=&settings=&marketplace=&marketplace_reports=";
 
     for (path, body) in [("/guild/8/logs", save), ("/guild/8/logs/test", "guild=8")]
     {
@@ -1847,7 +1911,7 @@ async fn only_a_newly_picked_verified_role_has_to_be_assignable(
     for (guild, role) in [(9, 202), (7, 201)] {
         settings
             .roles
-            .update(guild, |p| p.verified_role_id = Some(role))
+            .update_unlogged(guild, |p| p.verified_role_id = Some(role))
             .await
             .unwrap();
         let id = guild.cast_unsigned();
@@ -1874,7 +1938,11 @@ async fn failures_re_render_with_the_reason_at_the_form_and_the_field(
     let pool = test_pool(options, connect).await.unwrap();
     let app = harness(&pool).await.unwrap();
     let settings = &app.app.settings;
-    settings.channels.update(7, |p| p.rules_channel_id = Some(101)).await.unwrap();
+    settings
+        .channels
+        .update_unlogged(7, |p| p.rules_channel_id = Some(101))
+        .await
+        .unwrap();
 
     let html = app
         .submit(
@@ -2136,6 +2204,65 @@ async fn the_header_switch_turns_a_command_module_on_and_off(
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
     assert_eq!(location(&response), Some("/login"));
 
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn a_module_switched_off_on_its_page_is_logged(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    register_bot(&pool).await.unwrap();
+    app.app.modules.set(7, Slot::Zayden, "music", true).await.unwrap();
+    choose(&pool, 7, &[(Source::Settings, Choice::Channel(100))]).await.unwrap();
+
+    app.redirected(
+        "/guild/7/music/module",
+        "guild=7&enabled=false",
+        "/guild/7/music",
+    )
+    .await
+    .unwrap();
+
+    let entries = queued_logs(&pool).await.unwrap();
+    let [(100, entry)] = entries.as_slice() else {
+        panic!("one entry: {entries:?}");
+    };
+    for text in ["Module switched off", "**Module:** Music", "**By:** <@41> (`41`)"]
+    {
+        assert!(entry.contains(text), "{text}: {entry}");
+    }
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn a_changed_setting_is_logged_with_who_changed_it(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    register_bot(&pool).await.unwrap();
+    choose(&pool, 7, &[(Source::Settings, Choice::Channel(100))]).await.unwrap();
+    let body = "guild=7&max_partners=4";
+    let done = "/guild/7/family#family-settings";
+
+    app.redirected("/guild/7/family", body, done).await.unwrap();
+
+    let entries = queued_logs(&pool).await.unwrap();
+    let [(100, entry)] = entries.as_slice() else {
+        panic!("one entry: {entries:?}");
+    };
+    for line in
+        ["**By:** <@41> (`41`)", "**Settings:** Family", "**Max partners:** 1 → 4"]
+    {
+        assert!(entry.contains(line), "{line}: {entry}");
+    }
+
+    app.redirected("/guild/7/family", body, done).await.unwrap();
+    assert_eq!(queued_logs(&pool).await.unwrap(), [], "nothing changed");
     pool.close().await;
 }
 

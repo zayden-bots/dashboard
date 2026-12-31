@@ -14,6 +14,7 @@ use zayden_app::modules::{
 };
 use zayden_app::state::AppState;
 
+use super::access::editor;
 use super::dto::ModuleView;
 use super::error::{GuildError, server_err};
 use super::form::form_args;
@@ -228,7 +229,7 @@ async fn set_settings_enabled(
         "ai" => app_state(cx)?
             .settings
             .ai
-            .update(guild_id, |row| row.enabled = enabled)
+            .update(guild_id, editor(cx).await?, |row| row.enabled = enabled)
             .await
             .map(|_row| ())
             .map_err(server_err),
@@ -275,7 +276,7 @@ pub async fn set_module_enabled(
                 });
             }
             app.modules
-                .set(ctx.guild_id, seat.slot, module.id, enabled)
+                .switch(ctx.guild_id, seat.slot, module, enabled, editor(cx).await?)
                 .await
                 .map_err(server_err)
         },

@@ -20,7 +20,7 @@ pub mod support;
 pub mod tier;
 pub mod youtube;
 
-pub use access::admin_app;
+pub use access::{admin_app, editor};
 pub use directory::{get_active_guild, get_guild_directory, list_manageable_guilds};
 pub use error::GuildError;
 pub use form::GuildForm;

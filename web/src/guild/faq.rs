@@ -1,6 +1,6 @@
 use topcoat::context::Cx;
 
-use super::access::admin_app;
+use super::access::{admin_app, editor};
 use super::error::{GuildError, server_err};
 use super::form::form_args;
 use super::parse::{
@@ -59,7 +59,7 @@ pub async fn save_wiki_settings(
 
     app.settings
         .faq
-        .update(guild_id, |p| {
+        .update(guild_id, editor(cx).await?, |p| {
             p.enabled = enabled;
             p.auto_triage = auto_triage;
             p.auto_generate = auto_generate;
@@ -92,7 +92,7 @@ pub async fn save_faq_settings(
 
     app.settings
         .faq
-        .update(guild_id, |p| {
+        .update(guild_id, editor(cx).await?, |p| {
             p.enabled = enabled;
             p.auto_triage = auto_triage;
             p.auto_generate = auto_generate;
@@ -119,7 +119,7 @@ pub async fn save_faq_wiki_key(
 
     app.settings
         .faq
-        .update(guild_id, |p| p.wiki_api_key = key)
+        .update(guild_id, editor(cx).await?, |p| p.wiki_api_key = key)
         .await
         .map(|_| ())
         .map_err(server_err)
@@ -137,7 +137,7 @@ pub async fn save_faq_tuning(
 
     app.settings
         .faq
-        .update(guild_id, |p| {
+        .update(guild_id, editor(cx).await?, |p| {
             p.max_results = max_results;
             p.answer_max_tokens = max_tokens;
             p.answer_temperature = temperature;

@@ -273,9 +273,14 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
                 </li>
                 <li>
                     <strong>"Logs: "</strong>
-                    "a server can pick channels on Discord where Zayden posts each "
-                    "infraction, honeypot ban and restriction: the member's and the "
-                    "moderator's ID, the member's username, the points and the reason. "
+                    "a server can pick channels on Discord where Zayden posts what it "
+                    "did there. For each infraction, honeypot ban and restriction: the "
+                    "member's and the moderator's ID, the member's username, the points "
+                    "and the reason. For each role that a rule gives or takes away: the "
+                    "member's ID, the role and the rule. For each ticket that is solved "
+                    "or closed: its title, and the IDs of who opened it and who closed "
+                    "it. For each changed setting: the ID of who changed it, and the "
+                    "old and the new value, except for secrets and message texts. "
                     "When someone changes one of these channels or sends a test "
                     "entry, their ID is posted too. We store which channels were "
                     "picked. An entry waits in our database until it is posted, or for "

@@ -3,10 +3,10 @@ use topcoat::context::Cx;
 use twilight_model::channel::ChannelType;
 use twilight_model::id::Id;
 use zayden_app::config::{MarketSettingsRow, MusicSettingsRow};
-use zayden_app::mod_log::Source;
+use zayden_app::mod_log::{Editor, Source};
 use zayden_app::state::AppState as ZaydenAppState;
 
-use super::access::admin_app;
+use super::access::{admin_app, editor};
 use super::error::{GuildError, server_err};
 use super::form::form_args;
 use super::logs::{parse_choice, save_log_choices};
@@ -220,11 +220,12 @@ async fn check_handed_out(
 async fn write_channels(
     app: &ZaydenAppState,
     guild_id: i64,
+    by: Editor,
     [rules, general, spoiler]: ChannelIds,
 ) -> Result<(), sqlx::Error> {
     app.settings
         .channels
-        .update(guild_id, |p| {
+        .update(guild_id, by, |p| {
             p.rules_channel_id = rules;
             p.general_channel_id = general;
             p.spoiler_channel_id = spoiler;
@@ -236,11 +237,12 @@ async fn write_channels(
 async fn write_roles(
     app: &ZaydenAppState,
     guild_id: i64,
+    by: Editor,
     [artist, sleep, verified]: RoleIds,
 ) -> Result<(), sqlx::Error> {
     app.settings
         .roles
-        .update(guild_id, |p| {
+        .update(guild_id, by, |p| {
             p.artist_role_id = artist;
             p.sleep_role_id = sleep;
             p.verified_role_id = verified;
@@ -267,7 +269,9 @@ pub async fn save_channel_settings(
         .ensure_in(cx, guild_id)
         .await?;
 
-    write_channels(app, guild_id, channels).await.map_err(server_err)
+    write_channels(app, guild_id, editor(cx).await?, channels)
+        .await
+        .map_err(server_err)
 }
 
 pub async fn save_role_settings(
@@ -286,7 +290,7 @@ pub async fn save_role_settings(
         .await?;
     check_verified_role(cx, app, &form.guild, guild_id, roles).await?;
 
-    write_roles(app, guild_id, roles).await.map_err(server_err)
+    write_roles(app, guild_id, editor(cx).await?, roles).await.map_err(server_err)
 }
 
 pub async fn save_server_settings(
@@ -307,11 +311,14 @@ pub async fn save_server_settings(
     roles.iter().fold(ids, |ids, id| ids.role(*id)).ensure_in(cx, guild_id).await?;
     check_verified_role(cx, app, &form.guild, guild_id, roles).await?;
 
-    write_channels(app, guild_id, channels).await.map_err(server_err)?;
-    write_roles(app, guild_id, roles).await.map_err(|e| GuildError::PartlySaved {
-        saved: "The channels",
-        unsaved: "the roles",
-        reason: e.to_string(),
+    let by = editor(cx).await?;
+    write_channels(app, guild_id, by, channels).await.map_err(server_err)?;
+    write_roles(app, guild_id, by, roles).await.map_err(|e| {
+        GuildError::PartlySaved {
+            saved: "The channels",
+            unsaved: "the roles",
+            reason: e.to_string(),
+        }
     })
 }
 
@@ -332,7 +339,7 @@ pub async fn save_temp_voice_settings(
 
     app.settings
         .temp_voice
-        .update(guild_id, |p| {
+        .update(guild_id, editor(cx).await?, |p| {
             p.temp_voice_category = category;
             p.temp_voice_creator_channel = creator_channel;
         })
@@ -361,6 +368,7 @@ pub async fn create_temp_voice_creator_channel(
     let guild_ref = Id::new_checked(guild_id.cast_unsigned())
         .ok_or(AuthError::InvalidGuildId)?;
 
+    let by = editor(cx).await?;
     let channel = guild_client(cx, guild_id)
         .await?
         .create_guild_channel(guild_ref, CREATOR_CHANNEL_NAME)
@@ -372,7 +380,7 @@ pub async fn create_temp_voice_creator_channel(
 
     app.settings
         .temp_voice
-        .update(guild_id, |p| {
+        .update(guild_id, by, |p| {
             p.temp_voice_category = Some(category.get().cast_signed());
             p.temp_voice_creator_channel = Some(channel.id.get().cast_signed());
         })
@@ -405,7 +413,7 @@ pub async fn add_persistent_role(
 
     app.settings
         .temp_voice
-        .update(guild_id, |p| {
+        .update(guild_id, editor(cx).await?, |p| {
             if !p.persistent_role_ids.contains(&role) {
                 p.persistent_role_ids.push(role);
             }
@@ -430,7 +438,9 @@ pub async fn remove_persistent_role(
 
     app.settings
         .temp_voice
-        .update(guild_id, |p| p.persistent_role_ids.retain(|id| *id != role))
+        .update(guild_id, editor(cx).await?, |p| {
+            p.persistent_role_ids.retain(|id| *id != role);
+        })
         .await
         .map(|_| ())
         .map_err(server_err)
@@ -446,7 +456,7 @@ pub async fn save_family_settings(
 
     app.settings
         .family
-        .update(guild_id, |p| {
+        .update(guild_id, editor(cx).await?, |p| {
             p.max_partners = max_partners;
         })
         .await
@@ -474,7 +484,7 @@ pub async fn save_music_settings(
 
     app.settings
         .music
-        .update(guild_id, |p| {
+        .update(guild_id, editor(cx).await?, |p| {
             p.dj_role_id = dj_role_id;
             p.auto_disconnect_secs = auto_disconnect_secs;
             p.announce_now_playing = announce_now_playing;
@@ -509,6 +519,7 @@ pub async fn save_honeypot_settings(
     HoneypotSettings::save(
         &app.settings.honeypot,
         GuildId::new(guild_id.cast_unsigned()),
+        editor(cx).await?,
         config,
     )
     .await
@@ -525,7 +536,9 @@ pub async fn save_moderation_settings(
 
     app.settings
         .moderation
-        .update(guild_id, |p| p.reset_lifted_bans = reset_lifted_bans)
+        .update(guild_id, editor(cx).await?, |p| {
+            p.reset_lifted_bans = reset_lifted_bans;
+        })
         .await
         .map(|_| ())
         .map_err(server_err)
@@ -585,6 +598,7 @@ pub async fn save_marketplace_settings(
         check_handed_out(cx, &form.guild, guild_id, trader_role_id, refused).await?;
     }
 
+    let by = editor(cx).await?;
     save_log_choices(cx, app, guild_id, &[
         ("log_channel_id", Source::Marketplace, log_channel),
         ("report_channel_id", Source::MarketplaceReports, report_channel),
@@ -593,7 +607,7 @@ pub async fn save_marketplace_settings(
 
     app.settings
         .market
-        .update(guild_id, |p| {
+        .update(guild_id, by, |p| {
             p.forum_id = forum_id;
             p.trader_role_id = trader_role_id;
             p.report_role_id = report_role_id;
@@ -626,7 +640,7 @@ pub async fn save_ai_settings(
 
     app.settings
         .ai
-        .update(guild_id, |p| {
+        .update(guild_id, editor(cx).await?, |p| {
             p.enabled = enabled;
             p.channel_id = channel_id;
         })
@@ -654,7 +668,7 @@ pub async fn save_lfg_settings(
 
     app.settings
         .lfg
-        .update(guild_id, |p| {
+        .update(guild_id, editor(cx).await?, |p| {
             p.lfg_channel_id = channel_id;
             p.lfg_role_id = role_id;
             p.lfg_scheduled_thread_id = scheduled_thread_id;

@@ -5,7 +5,7 @@ use topcoat::context::Cx;
 use twilight_http::Client;
 use twilight_model::id::Id;
 
-use super::access::admin_app;
+use super::access::{admin_app, editor};
 use super::dto::HelperLinkInfo;
 use super::error::{GuildError, server_err};
 use super::form::form_args;
@@ -97,7 +97,7 @@ pub async fn save_ticket_settings(
 
     app.settings
         .support
-        .update(guild_id, |p| {
+        .update(guild_id, editor(cx).await?, |p| {
             p.support_channel_id = support_channel_id;
             p.solved_tag_id = solved_tag_id;
             p.closed_tag_id = closed_tag_id;
@@ -134,7 +134,7 @@ pub async fn save_suggestions_settings(
 
     app.settings
         .suggestions
-        .update(guild_id, |p| {
+        .update(guild_id, editor(cx).await?, |p| {
             p.suggestions_channel_id = suggestions_channel_id;
             p.review_channel_id = review_channel_id;
             p.promote_threshold = thresholds.promote();

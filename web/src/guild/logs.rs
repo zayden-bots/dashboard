@@ -26,6 +26,9 @@ form_args! {
         all,
         infractions,
         honeypot,
+        role_grants,
+        tickets,
+        settings,
         marketplace,
         marketplace_reports,
     }
@@ -148,6 +151,17 @@ pub async fn save_logs_settings(
             "honeypot",
             Source::Honeypot,
             parse_choice("honeypot", &form.honeypot, true)?,
+        ),
+        (
+            "role_grants",
+            Source::RoleGrants,
+            parse_choice("role_grants", &form.role_grants, true)?,
+        ),
+        ("tickets", Source::Tickets, parse_choice("tickets", &form.tickets, true)?),
+        (
+            "settings",
+            Source::Settings,
+            parse_choice("settings", &form.settings, true)?,
         ),
         (
             "marketplace",
