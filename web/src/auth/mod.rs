@@ -23,6 +23,7 @@ pub use cookie::{
 };
 pub use discord::{
     ANNOUNCE_PERMISSIONS,
+    LogCheck,
     LogProblem,
     bearer_client,
     channel_permissions,

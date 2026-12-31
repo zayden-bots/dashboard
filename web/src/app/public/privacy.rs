@@ -7,7 +7,7 @@ use topcoat::view::{View, component, view};
 use super::PRIVACY_TITLE;
 use super::legal::{contact_email, legal_document};
 
-const UPDATED: &str = "30 December 2026";
+const UPDATED: &str = "31 December 2026";
 
 const DESCRIPTION: &str = "What data Zayden and its dashboard collect, why, how long it is kept, and how to have it removed.";
 
@@ -273,19 +273,24 @@ async fn feature_data(cx: &Cx) -> Result<impl View> {
                 </li>
                 <li>
                     <strong>"Logs: "</strong>
-                    "a server can pick channels on Discord where Zayden posts what it "
-                    "did there. For each infraction, honeypot ban and restriction: the "
-                    "member's and the moderator's ID, the member's username, the points "
-                    "and the reason. For each role that a rule gives or takes away: the "
-                    "member's ID, the role and the rule. For each ticket that is solved "
-                    "or closed: its title, and the IDs of who opened it and who closed "
-                    "it. For each changed setting: the ID of who changed it, and the "
-                    "old and the new value, except for secrets and message texts. "
+                    "a server can pick channels on Discord where Zayden posts what "
+                    "happened there. For each infraction, honeypot ban and restriction: "
+                    "the member's and the moderator's ID, the member's username, the "
+                    "points and the reason. For each role that a rule gives or takes "
+                    "away: the member's ID, the role and the rule. For each ticket that "
+                    "is solved or closed: its title, and the IDs of who opened it and who "
+                    "closed it. For each changed setting: the ID of who changed it, and "
+                    "the old and the new value, except for secrets and message texts. "
+                    "For each change that staff or other bots make to the server or its "
+                    "members in Discord, such as a new channel, a role, a kick or a ban: "
+                    "the ID of who did it, the ID or the name of what was changed, the "
+                    "old and the new value, and the reason. "
                     "When someone changes one of these channels or sends a test "
                     "entry, their ID is posted too. We store which channels were "
-                    "picked. An entry waits in our database until it is posted, or for "
-                    "about two days at most if it can't be. After that only the server "
-                    "has it, and decides who can read it and how long it stays."
+                    "picked. An entry waits in memory or in our database until it is "
+                    "posted, or for about two days at most if it can't be. After that "
+                    "only the server has it, and decides who can read it and how long it "
+                    "stays."
                 </li>
                 <li>
                     <strong>"Music: "</strong>

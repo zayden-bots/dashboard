@@ -5,14 +5,16 @@ use zayden_app::mod_log::{Channels, Choice, Source};
 use zayden_app::state::AppState as ZaydenAppState;
 use zayden_core::mod_log::{set_channels, test};
 
-use super::access::admin_app;
+use super::access::{admin_app, editor};
 use super::error::{GuildError, server_err};
 use super::form::{GuildForm, form_args};
+use super::parse::parse_flag;
 use super::seat::{ZAYDEN_ONLY, seat};
 use crate::auth::{
     AuthError,
     ForeignIdError,
     GuildIds,
+    LogCheck,
     LogProblem,
     current_user_id,
     log_problems,
@@ -31,6 +33,9 @@ form_args! {
         settings,
         marketplace,
         marketplace_reports,
+        server,
+        members,
+        skip_bots,
     }
 }
 
@@ -65,9 +70,9 @@ pub(super) async fn channel_problems(
     app: &ZaydenAppState,
     guild_id: i64,
     channels: &[i64],
-) -> Result<Vec<(i64, LogProblem)>, GuildError> {
+) -> Result<LogCheck, GuildError> {
     if channels.is_empty() {
-        return Ok(Vec::new());
+        return Ok(LogCheck::default());
     }
     let poster = seat(app, guild_id, ZAYDEN_ONLY).await?.application_id;
     Ok(log_problems(cx, guild_id, poster, channels).await?)
@@ -97,7 +102,7 @@ async fn check_new_channels(
 
     let channels: BTreeSet<i64> = new.iter().map(|&(_, channel)| channel).collect();
     let channels: Vec<i64> = channels.into_iter().collect();
-    let problems = channel_problems(cx, app, guild_id, &channels).await?;
+    let problems = channel_problems(cx, app, guild_id, &channels).await?.problems;
 
     for (field, channel) in new {
         for &(_, problem) in problems.iter().filter(|(id, _)| *id == channel) {
@@ -173,9 +178,18 @@ pub async fn save_logs_settings(
             Source::MarketplaceReports,
             parse_choice("marketplace_reports", &form.marketplace_reports, false)?,
         ),
+        ("server", Source::Server, parse_choice("server", &form.server, true)?),
+        ("members", Source::Members, parse_choice("members", &form.members, true)?),
     ];
+    let skip_bots = parse_flag(&form.skip_bots);
 
-    save_log_choices(cx, app, guild_id, &picks).await
+    save_log_choices(cx, app, guild_id, &picks).await?;
+    app.settings
+        .logging
+        .update(guild_id, editor(cx).await?, |row| row.skip_bots = skip_bots)
+        .await
+        .map(|_| ())
+        .map_err(server_err)
 }
 
 pub async fn send_test_entries(cx: &Cx, form: &GuildForm) -> Result<(), GuildError> {

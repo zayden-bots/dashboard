@@ -180,7 +180,7 @@ fn every_entry_keeps_its_lead() {
         ),
         ("Honeypot", "The spam trap: a bait channel that bans whoever posts in it."),
         ("Moderation", "What infraction points do after staff lift a ban."),
-        ("Logs", "Channels where Zayden posts what staff and Zayden itself did."),
+        ("Logs", "Channels where Zayden posts what happened in the server."),
         ("Music", "Playback permissions and now-playing announcements."),
         (
             "Temp voice",

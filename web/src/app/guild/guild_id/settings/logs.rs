@@ -13,7 +13,7 @@ use crate::app::guild::guild_id::guild_id;
 use crate::auth::LogProblem;
 use crate::components::alert::{AlertVariant, alert, alert_title};
 use crate::components::button::{ButtonSize, ButtonVariant, button_variants};
-use crate::components::field_row::{form_summary, select_row};
+use crate::components::field_row::{form_summary, select_row, toggle_row};
 use crate::components::flash::flash;
 use crate::components::save_bar::save_bar;
 use crate::guild::dto::LogsSection;
@@ -38,7 +38,7 @@ struct Row {
     help: &'static str,
 }
 
-const ROWS: [Row; 8] = [
+const ROWS: [Row; 10] = [
     Row {
         name: "all",
         source: Source::All,
@@ -80,6 +80,20 @@ const ROWS: [Row; 8] = [
         empty: "Same as the main log",
         may_be_off: true,
         help: "Who changed which setting, and modules switched on or off. Not covered yet: counting, games, levels, rewards, feeds, support roles and helper links, reaction roles, and greeting channels and images.",
+    },
+    Row {
+        name: "server",
+        source: Source::Server,
+        empty: "Same as the main log",
+        may_be_off: true,
+        help: "Changes to channels, roles, permissions, invites, webhooks, emoji, apps, AutoMod rules and the server's own settings, and who made them.",
+    },
+    Row {
+        name: "members",
+        source: Source::Members,
+        empty: "Same as the main log",
+        may_be_off: true,
+        help: "Kicks, bans, timeouts, nicknames and roles that staff or other bots change in Discord. What Zayden does itself is in the logs above.",
     },
     Row {
         name: "marketplace",
@@ -228,6 +242,15 @@ pub(super) async fn tab(
                         alert_title((warning(lists, *channel, *problem)))
                     )
                 }
+                if settings.audit_log_hidden {
+                    alert(
+                        variant: AlertVariant::Neutral,
+                        attrs: attributes! { class="warning" },
+                        alert_title(
+                            "Zayden can't see what staff do in Discord, so the server and members logs stay empty. It needs the View Audit Log permission."
+                        )
+                    )
+                }
                 #[key(row.name)]
                 for row in ROWS {
                     let stored = choice_value(settings.choices.choice(row.source));
@@ -242,6 +265,21 @@ pub(super) async fn tab(
                         empty: row.empty
                     )
                 }
+            </fieldset>
+            <fieldset class="settings-section">
+                <legend>"Other bots"</legend>
+                toggle_row(
+                    form: FORM,
+                    name: "skip_bots",
+                    label: "Actions by other bots",
+                    value: sent.flag("skip_bots", settings.skip_bots),
+                    on_label: "Leave out",
+                    off_label: "Log",
+                    help: Some(
+                        "For the server and members logs. Leave them out if your other bots keep a log of their own.",
+                    ),
+                    error: sent.error("skip_bots")
+                )
             </fieldset>
             save_bar(notice: state.notice_for(FORM))
         </form>

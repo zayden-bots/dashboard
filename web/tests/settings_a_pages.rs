@@ -202,19 +202,25 @@ fn overwritten_json(
     )
 }
 
-/// The bot (application and user 1) in guild 7. It holds Mods, the one role
-/// that may view, post and embed; @everyone may do nothing.
-fn serve_bot(discord: &Discord) {
-    let can_log = Permissions::VIEW_CHANNEL
-        | Permissions::SEND_MESSAGES
-        | Permissions::EMBED_LINKS;
+const CAN_LOG: Permissions = Permissions::VIEW_CHANNEL
+    .union(Permissions::SEND_MESSAGES)
+    .union(Permissions::EMBED_LINKS);
+
+/// Guild 7's roles, with what Mods may do; @everyone may do nothing.
+fn serve_roles(discord: &Discord, mods: Permissions) {
     let mods = role_json(200, "Mods", 2).replace(
         r#""permissions":"0""#,
-        &format!(r#""permissions":"{}""#, can_log.bits()),
+        &format!(r#""permissions":"{}""#, mods.bits()),
     );
     let roles =
         list(&[role_json(7, "@everyone", 0), role_json(201, "Members", 1), mods]);
     discord.reply("GET", "/guilds/7/roles", 200, &roles);
+}
+
+/// The bot (application and user 1) in guild 7. It holds Mods, the one role
+/// that may view, post, embed and read the audit log.
+fn serve_bot(discord: &Discord) {
+    serve_roles(discord, CAN_LOG | Permissions::VIEW_AUDIT_LOG);
     discord.reply(
         "GET",
         "/users/@me",
@@ -255,7 +261,7 @@ async fn choose(
 }
 
 /// The stored choices of All and then of every source, in `Source::EACH` order.
-async fn choices(pool: &PgPool, guild: i64) -> TestResult<[Choice; 8]> {
+async fn choices(pool: &PgPool, guild: i64) -> TestResult<[Choice; 10]> {
     let channels = Channels::load(pool, guild).await?;
     Ok([
         Source::All,
@@ -266,6 +272,8 @@ async fn choices(pool: &PgPool, guild: i64) -> TestResult<[Choice; 8]> {
         Source::Settings,
         Source::Marketplace,
         Source::MarketplaceReports,
+        Source::Server,
+        Source::Members,
     ]
     .map(|source| channels.choice(source)))
 }
@@ -283,11 +291,22 @@ async fn queued_logs(pool: &PgPool) -> TestResult<Vec<(i64, String)>> {
     Ok(entries)
 }
 
-fn logs_body(picks: [&str; 8]) -> String {
-    let [all, infractions, honeypot, roles, tickets, settings, market, reports] =
-        picks;
+/// The logs form with these picks and other bots' actions logged.
+fn logs_body(picks: [&str; 10]) -> String {
+    let [
+        all,
+        infractions,
+        honeypot,
+        roles,
+        tickets,
+        settings,
+        market,
+        reports,
+        server,
+        members,
+    ] = picks;
     format!(
-        "guild=7&all={all}&infractions={infractions}&honeypot={honeypot}&role_grants={roles}&tickets={tickets}&settings={settings}&marketplace={market}&marketplace_reports={reports}"
+        "guild=7&all={all}&infractions={infractions}&honeypot={honeypot}&role_grants={roles}&tickets={tickets}&settings={settings}&marketplace={market}&marketplace_reports={reports}&server={server}&members={members}&skip_bots=false"
     )
 }
 
@@ -1503,6 +1522,8 @@ async fn the_logs_page_shows_each_stored_choice(
             "Same as the marketplace log",
             false,
         ),
+        ("server", "Server", "", "Same as the main log", true),
+        ("members", "Members", "", "Same as the main log", true),
     ] {
         let id = format!("logs-settings-{field}");
         assert_eq!(selected(main, &id), Some(value), "{field}");
@@ -1533,7 +1554,7 @@ async fn saving_the_logs_stores_every_pick_and_tells_both_channels(
     choose(&pool, 7, &[(Source::All, Choice::Channel(100))]).await.unwrap();
     let path = "/guild/7/logs";
     let done = "/guild/7/logs#logs-settings";
-    let body = logs_body(["101", "100", "off", "", "", "", "100", "101"]);
+    let body = logs_body(["101", "100", "off", "", "", "", "100", "101", "", ""]);
 
     let html = app.redirected(path, &body, done).await.unwrap();
 
@@ -1547,6 +1568,8 @@ async fn saving_the_logs_stores_every_pick_and_tells_both_channels(
         Choice::Follow,
         Choice::Channel(100),
         Choice::Channel(101),
+        Choice::Follow,
+        Choice::Follow,
     ]);
     let entries = queued_logs(&pool).await.unwrap();
     let [(100, old), (101, new)] = entries.as_slice() else {
@@ -1580,10 +1603,14 @@ async fn a_junk_log_choice_is_refused_at_its_field(
     let stored = choices(&pool, 7).await.unwrap();
 
     for (picks, field, name) in [
-        (["100", "abc", "", "", "", "", "", ""], "infractions", "infractions"),
-        (["off", "off", "", "", "", "", "", ""], "all", "all"),
         (
-            ["", "off", "", "", "", "", "", "off"],
+            ["100", "abc", "", "", "", "", "", "", "", ""],
+            "infractions",
+            "infractions",
+        ),
+        (["off", "off", "", "", "", "", "", "", "", ""], "all", "all"),
+        (
+            ["", "off", "", "", "", "", "", "off", "", ""],
             "marketplace-reports",
             "marketplace_reports",
         ),
@@ -1625,7 +1652,7 @@ async fn saving_the_logs_without_a_channel_list_changes_nothing(
     let stored = choices(&pool, 7).await.unwrap();
     let down = r#"{"message":"boom","code":0}"#;
     app.discord.reply("GET", "/guilds/7/channels", 500, down);
-    let picks = ["100", "off", "", "", "", "", "101", ""];
+    let picks = ["100", "off", "", "", "", "", "101", "", "", ""];
 
     let html = app.page("/guild/7/logs").await.unwrap();
     let names = [
@@ -1637,6 +1664,8 @@ async fn saving_the_logs_without_a_channel_list_changes_nothing(
         "settings",
         "marketplace",
         "marketplace_reports",
+        "server",
+        "members",
     ];
     for (name, value) in names.into_iter().zip(picks) {
         let kept = format!(r#"<input type="hidden" name="{name}" value="{value}">"#);
@@ -1674,12 +1703,12 @@ async fn a_new_log_channel_has_to_take_the_bots_posts(
 
     for (picks, field, reason) in [
         (
-            ["101", "100", "", "", "", "", "", ""],
+            ["101", "100", "", "", "", "", "", "", "", ""],
             "infractions",
             "Zayden can't post there. It needs View Channel, Send Messages and Embed Links in that channel.",
         ),
         (
-            ["101", "", "103", "", "", "", "", ""],
+            ["101", "", "103", "", "", "", "", "", "", ""],
             "honeypot",
             "pick a text or announcement channel",
         ),
@@ -1689,13 +1718,13 @@ async fn a_new_log_channel_has_to_take_the_bots_posts(
         let id = format!("logs-settings-{field}");
         assert_eq!(field_error(&html, &id), Some(reason), "{picks:?}: {html}");
     }
-    let body = logs_body(["101", "", "", "", "", "", "999", ""]);
+    let body = logs_body(["101", "", "", "", "", "", "999", "", "", ""]);
     let html = app.submit("/guild/7/logs", &body, refused).await.unwrap();
     assert_eq!(
         summary(&html, "logs-settings"),
         Some("Not saved: that channel is not in this server")
     );
-    assert_eq!(choices(&pool, 7).await.unwrap(), [Choice::Follow; 8]);
+    assert_eq!(choices(&pool, 7).await.unwrap(), [Choice::Follow; 10]);
 
     choose(&pool, 7, &[
         (Source::Infractions, Choice::Channel(100)),
@@ -1706,7 +1735,7 @@ async fn a_new_log_channel_has_to_take_the_bots_posts(
     .unwrap();
     app.redirected(
         "/guild/7/logs",
-        &logs_body(["101", "100", "103", "", "", "", "999", ""]),
+        &logs_body(["101", "100", "103", "", "", "", "999", "", "", ""]),
         "/guild/7/logs#logs-settings",
     )
     .await
@@ -1719,6 +1748,8 @@ async fn a_new_log_channel_has_to_take_the_bots_posts(
         Choice::Follow,
         Choice::Follow,
         Choice::Channel(999),
+        Choice::Follow,
+        Choice::Follow,
         Choice::Follow,
     ]);
     pool.close().await;
@@ -1780,6 +1811,92 @@ async fn the_logs_page_warns_about_the_channels_in_use(
 }
 
 #[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn the_logs_page_warns_when_it_cannot_read_the_audit_log(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    serve_bot(&app.discord);
+    let warning = "Zayden can't see what staff do in Discord, so the server and members logs stay empty. It needs the View Audit Log permission.";
+    let warnings = async || {
+        let html = app.page("/guild/7/logs").await.unwrap();
+        let main = main_content(&html);
+        (count(main, warning), count(main, r#" warning""#))
+    };
+    serve_roles(&app.discord, CAN_LOG);
+
+    choose(&pool, 7, &[(Source::Members, Choice::Channel(100))]).await.unwrap();
+    assert_eq!(warnings().await, (1, 1), "only the members log has a channel");
+
+    choose(&pool, 7, &[
+        (Source::All, Choice::Channel(100)),
+        (Source::Members, Choice::Follow),
+    ])
+    .await
+    .unwrap();
+    assert_eq!(warnings().await, (1, 1), "both follow the main log");
+
+    choose(&pool, 7, &[
+        (Source::Server, Choice::Off),
+        (Source::Members, Choice::Off),
+    ])
+    .await
+    .unwrap();
+    assert_eq!(warnings().await, (0, 0), "both logs are off");
+
+    choose(&pool, 7, &[(Source::Server, Choice::Follow)]).await.unwrap();
+    assert_eq!(warnings().await, (1, 1), "the server log is on");
+
+    for mods in [CAN_LOG | Permissions::VIEW_AUDIT_LOG, Permissions::ADMINISTRATOR] {
+        serve_roles(&app.discord, mods);
+        assert_eq!(warnings().await, (0, 0), "{mods:?}");
+    }
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
+async fn leaving_out_other_bots_is_saved_and_logged(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = test_pool(options, connect).await.unwrap();
+    let app = harness(&pool).await.unwrap();
+    serve_bot(&app.discord);
+    register_bot(&pool).await.unwrap();
+    choose(&pool, 7, &[(Source::All, Choice::Channel(100))]).await.unwrap();
+    let logging = &app.app.settings.logging;
+    let toggle = "logs-settings-skip-bots";
+    let path = "/guild/7/logs";
+    let done = "/guild/7/logs#logs-settings";
+    let logged = logs_body(["100", "", "", "", "", "", "", "", "", ""]);
+    let left_out = logged.replace("skip_bots=false", "skip_bots=true");
+
+    let html = app.page(path).await.unwrap();
+    assert_eq!(selected(&html, toggle), Some("false"));
+
+    let html = app.redirected(path, &left_out, done).await.unwrap();
+
+    assert!(logging.get(7).await.unwrap().skip_bots);
+    assert_eq!(selected(&html, toggle), Some("true"));
+    let entries = queued_logs(&pool).await.unwrap();
+    let [(100, entry)] = entries.as_slice() else {
+        panic!("one entry: {entries:?}");
+    };
+    for line in
+        ["**Settings:** Logs", "**Actions by other bots:** logged → left out"]
+    {
+        assert!(entry.contains(line), "{line}: {entry}");
+    }
+
+    let html = app.redirected(path, &logged, done).await.unwrap();
+
+    assert!(!logging.get(7).await.unwrap().skip_bots);
+    assert_eq!(selected(&html, toggle), Some("false"));
+    pool.close().await;
+}
+
+#[sqlx::test(migrator = "schema::MIGRATOR")]
 async fn a_test_entry_goes_to_every_channel_in_use(
     options: PgPoolOptions,
     connect: PgConnectOptions,
@@ -1813,7 +1930,7 @@ async fn a_test_entry_goes_to_every_channel_in_use(
     let [(100, main), (101, reports)] = entries.as_slice() else {
         panic!("one entry per channel: {entries:?}");
     };
-    let followers = "Infractions, Honeypot, Roles, Tickets, Settings, Marketplace";
+    let followers = "Infractions, Honeypot, Roles, Tickets, Settings, Marketplace, Server, Members";
     assert!(main.contains(followers), "{main}");
     assert!(reports.contains("Marketplace reports"), "{reports}");
     pool.close().await;
@@ -1830,7 +1947,7 @@ async fn only_a_server_manager_changes_or_tests_the_logs(
     register_bot(&pool).await.unwrap();
     choose(&pool, 8, &[(Source::All, Choice::Channel(100))]).await.unwrap();
     let stored = choices(&pool, 8).await.unwrap();
-    let save = "guild=8&all=&infractions=&honeypot=&role_grants=&tickets=&settings=&marketplace=&marketplace_reports=";
+    let save = "guild=8&all=&infractions=&honeypot=&role_grants=&tickets=&settings=&marketplace=&marketplace_reports=&server=&members=&skip_bots=false";
 
     for (path, body) in [("/guild/8/logs", save), ("/guild/8/logs/test", "guild=8")]
     {

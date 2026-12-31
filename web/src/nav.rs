@@ -133,7 +133,7 @@ const LOGS: ModuleNav = ModuleNav {
     dest: Dest::Section {
         slug: "logs",
         path: "logs",
-        lead: "Channels where Zayden posts what staff and Zayden itself did.",
+        lead: "Channels where Zayden posts what happened in the server.",
     },
     module_id: None,
 };

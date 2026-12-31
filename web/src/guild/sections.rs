@@ -34,7 +34,7 @@ use super::parse::opt_str;
 use super::patreon::fetch_patreon_status;
 use super::support::{fetch_helper_links, fetch_support_roles};
 use super::youtube::fetch_youtube_status;
-use crate::auth::{db_pool, guild_client, web_state};
+use crate::auth::{LogCheck, db_pool, guild_client, web_state};
 use crate::state::DiscordState;
 use crate::util::server_error_text;
 
@@ -126,13 +126,22 @@ async fn logs_section(
         .filter_map(|source| choices.channel(source))
         .collect();
     let used: Vec<i64> = used.into_iter().collect();
-    let problems =
+    let check =
         channel_problems(cx, app, guild_id, &used).await.unwrap_or_else(|error| {
             tracing::warn!(guild_id, %error, "cannot check the log channels");
-            Vec::new()
+            LogCheck::default()
         });
+    let reads_audit_log = [Source::Server, Source::Members]
+        .into_iter()
+        .any(|source| choices.channel(source).is_some());
+    let logging = app.settings.logging.get(guild_id).await.map_err(server_err)?;
 
-    Ok(LogsSection { choices, problems })
+    Ok(LogsSection {
+        choices,
+        problems: check.problems,
+        audit_log_hidden: check.audit_log_hidden && reads_audit_log,
+        skip_bots: logging.skip_bots,
+    })
 }
 
 async fn marketplace_section(

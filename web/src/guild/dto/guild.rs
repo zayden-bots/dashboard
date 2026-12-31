@@ -88,6 +88,8 @@ pub struct LfgSection {
 pub struct LogsSection {
     pub choices: Channels,
     pub problems: Vec<(i64, LogProblem)>,
+    pub audit_log_hidden: bool,
+    pub skip_bots: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

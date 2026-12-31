@@ -254,14 +254,20 @@ pub enum LogProblem {
     Public,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LogCheck {
+    pub problems: Vec<(i64, LogProblem)>,
+    pub audit_log_hidden: bool,
+}
+
 pub async fn log_problems(
     cx: &Cx,
     guild_id: i64,
     application_id: i64,
     channels: &[i64],
-) -> Result<Vec<(i64, LogProblem)>, AuthError> {
+) -> Result<LogCheck, AuthError> {
     if channels.is_empty() {
-        return Ok(Vec::new());
+        return Ok(LogCheck::default());
     }
     let Some(http) = web_state(cx)?.app_client(application_id).await else {
         tracing::warn!(
@@ -270,7 +276,7 @@ pub async fn log_problems(
             application_id,
             "cannot check the delivery bot's permissions: its token is not available"
         );
-        return Ok(Vec::new());
+        return Ok(LogCheck::default());
     };
     let guild = Id::new_checked(guild_id.cast_unsigned())
         .ok_or(AuthError::InvalidGuildId)?;
@@ -301,5 +307,7 @@ pub async fn log_problems(
             problems.push((id, LogProblem::Public));
         }
     }
-    Ok(problems)
+    let audit_log_hidden =
+        !bot.permissions_in(guild.get(), None).contains(Permissions::VIEW_AUDIT_LOG);
+    Ok(LogCheck { problems, audit_log_hidden })
 }
